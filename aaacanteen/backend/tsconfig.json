@@ -1,0 +1,2 @@
+{ "compilerOptions": { "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext", "strict": true, "skipLibCheck": true, "esModuleInterop": true, "outDir": "dist", "rootDir": "." },
+  "include": ["src", "tests", "drizzle.config.ts"] }

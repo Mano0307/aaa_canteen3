@@ -1,0 +1,40 @@
+# Production-style stack: PostgreSQL + AAACanteen (API and web app on one port).
+# Set these in a .env file next to this file (never commit it):
+#   DB_PASSWORD=<long random>   JWT_SECRET=<64+ random chars>   PUBLIC_URL=https://canteen.yourcollege.edu
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aaa
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: aaacanteen
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aaa -d aaacanteen"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://aaa:${DB_PASSWORD}@db:5432/aaacanteen
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      CLIENT_ORIGIN: ${PUBLIC_URL:-http://localhost:4000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      APP_TZ: ${APP_TZ:-Asia/Kolkata}
+      DEMO_PAYMENTS: ${DEMO_PAYMENTS:-true}
+      UPI_WEBHOOK_SECRET: ${UPI_WEBHOOK_SECRET:-}
+    ports:
+      - "4000:4000"
+    volumes:
+      - uploads:/app/backend/uploads
+
+volumes:
+  pgdata:
+  uploads:
