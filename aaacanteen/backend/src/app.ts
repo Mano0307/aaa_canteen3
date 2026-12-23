@@ -14,6 +14,7 @@ import { publicRouter } from './routes/public.js';
 import { ordersRouter } from './routes/orders.js';
 import { staffRouter } from './routes/staff.js';
 import { adminRouter, superRouter } from './routes/admin.js';
+import { purchasesRouter } from './routes/purchases.js';
 
 export function createApp() {
   const app = express();
@@ -34,6 +35,7 @@ export function createApp() {
   app.use('/api', ordersRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/super', superRouter);
+  app.use('/api/purchases', purchasesRouter);
   app.use('/api', staffRouter); // last: applies requireAuth to everything it owns
   // Production: one process serves the built frontend, so the app is same-origin (no CORS, cookies just work).
   const dist = path.resolve(process.env.FRONTEND_DIST || '../frontend/dist');
@@ -53,3 +55,4 @@ export function createApp() {
   });
   return app;
 }
+
