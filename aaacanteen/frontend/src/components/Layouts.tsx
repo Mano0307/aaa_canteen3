@@ -34,9 +34,9 @@ export function PublicLayout() {
   const { collegeId } = useCollege();
   const { user } = useAuth();
   const loc = useLocation();
-  const isInstitutionPicker = loc.pathname === '/' && !collegeId && !user;
+  const isLanding = loc.pathname === '/';
 
-  if (isInstitutionPicker) {
+  if (isLanding) {
     return (
       <div className="public-shell public-shell--picker">
         <main className="public-main">
@@ -52,7 +52,6 @@ export function PublicLayout() {
       <main className="public-main">
         <Outlet />
       </main>
-      <AAACETFooter college={college} />
     </div>
   );
 }
@@ -60,10 +59,11 @@ export function PublicLayout() {
 const NAV: Record<string, { to: string; label: string; icon: string }[]> = {
   customer: [
     { to: '/home', label: 'Home', icon: '🏠' },
-    { to: '/canteens', label: 'Menu', icon: '🍽️' },
     { to: '/orders', label: 'My Orders', icon: '🧾' },
+    { to: '/order-details', label: 'Order details', icon: '📋' },
     { to: '/notifications', label: 'Notifications', icon: '🔔' },
     { to: '/profile', label: 'Profile', icon: '👤' },
+    { to: '/track', label: 'Track Order', icon: '🔎' },
   ],
   counter: [{ to: '/counter', label: 'Counter', icon: '💳' }],
   operations: [{ to: '/operations', label: 'Canteen Operations', icon: '🍳' }, { to: '/profile', label: 'Profile', icon: '👤' }],
@@ -77,9 +77,11 @@ const NAV: Record<string, { to: string; label: string; icon: string }[]> = {
 export function AppShell({ title, children }: { title: string; children: ReactNode }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
+  const loc = useLocation();
   const [open, setOpen] = useState(false);
   const college = useCollegeInfo();
   const [unread, setUnread] = useState(0);
+  const showFooter = ['/home', '/counter', '/operations', '/admin', '/super'].includes(loc.pathname);
 
   useEffect(() => {
     if (user) {
@@ -113,24 +115,35 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
             </div>
           </div>
         </div>
-        {items.map((i) => (
-          <NavLink key={i.to} to={i.to}>
-            <span aria-hidden>{i.icon}</span>
-            {i.label}
-            {i.to === '/notifications' && unread > 0 ? (
-              <span className="badge bad" style={{ marginLeft: 'auto' }}>{unread}</span>
-            ) : null}
-          </NavLink>
-        ))}
-        <a
-          href="/canteens"
-          onClick={(e) => {
-            e.preventDefault();
-            nav('/canteens');
-          }}
-        >
-          <span aria-hidden>🛒</span>Order Food
-        </a>
+        {items.map((i) =>
+          i.to === '/order-details' ? (
+            <button
+              key={i.to}
+              type="button"
+              className="navbtn"
+              onClick={async () => {
+                try {
+                  const orders: any[] = await api('/orders/mine');
+                  const active = orders.find((o) => !['COLLECTED', 'CANCELLED'].includes(o.status));
+                  nav(active ? `/orders/${active.id}` : '/orders?empty=1');
+                } catch {
+                  nav('/orders?empty=1');
+                }
+              }}
+            >
+              <span aria-hidden>{i.icon}</span>
+              {i.label}
+            </button>
+          ) : (
+            <NavLink key={i.to} to={i.to}>
+              <span aria-hidden>{i.icon}</span>
+              {i.label}
+              {i.to === '/notifications' && unread > 0 ? (
+                <span className="badge bad" style={{ marginLeft: 'auto' }}>{unread}</span>
+              ) : null}
+            </NavLink>
+          ),
+        )}
         <div className="spacer" />
         <button
           className="navbtn"
@@ -157,7 +170,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           onOpenSidebar={() => setOpen(true)}
         />
         <main className="main">{children}</main>
-        <AAACETFooter college={college} />
+        {showFooter && <AAACETFooter college={college} />}
       </div>
     </div>
   );
