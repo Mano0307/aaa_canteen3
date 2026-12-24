@@ -139,6 +139,8 @@ export const dailyMenuItems = pgTable('daily_menu_items', {
 export const orders = pgTable('orders', {
   id: id(), orderNo: text('order_no').notNull().unique(),
   canteenId: uuid('canteen_id').notNull().references(() => canteens.id),
+  queueDate: date('queue_date').notNull(),
+  queueNumber: integer('queue_number').notNull(),
   userId: uuid('user_id').references(() => users.id),
   guestName: text('guest_name'), guestPhone: text('guest_phone'),
   type: orderType('type').default('PREBOOK').notNull(),
@@ -153,7 +155,24 @@ export const orders = pgTable('orders', {
   readyAt: timestamp('ready_at', { withTimezone: true }),
   collectedAt: timestamp('collected_at', { withTimezone: true }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
-}, (t) => [index('order_canteen_status').on(t.canteenId, t.status), index('order_user').on(t.userId)]);
+}, (t) => [
+  index('order_canteen_status').on(t.canteenId, t.status),
+  index('order_user').on(t.userId),
+  uniqueIndex('order_canteen_queue').on(t.canteenId, t.queueDate, t.queueNumber),
+]);
+
+export const canteenDailyQueues = pgTable('canteen_daily_queues', {
+  canteenId: uuid('canteen_id').notNull().references(() => canteens.id, { onDelete: 'cascade' }),
+  queueDate: date('queue_date').notNull(),
+  lastNumber: integer('last_number').default(0).notNull(),
+}, (t) => [primaryKey({ columns: [t.canteenId, t.queueDate] })]);
+
+export const orderIdempotency = pgTable('order_idempotency', {
+  idempotencyKey: text('idempotency_key').primaryKey(),
+  requestHash: text('request_hash').notNull(),
+  orderId: uuid('order_id').unique().references(() => orders.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+});
 
 export const orderItems = pgTable('order_items', {
   id: id(),

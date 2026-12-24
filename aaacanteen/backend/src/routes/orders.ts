@@ -18,6 +18,7 @@ export const ordersRouter = Router();
 
 const phone = z.string().trim().regex(/^[+\d][\d\s-]{7,14}$/, 'Invalid phone');
 const itemsSchema = z.array(z.object({ foodItemId: z.string().uuid(), quantity: z.number().int().min(1).max(20) })).min(1).max(30);
+const idempotencyKey = (req: any) => z.string().trim().min(8).max(100).optional().parse(req.get('idempotency-key') ?? undefined);
 
 async function orderView(orderId: string, withToken: boolean) {
   const [o] = await db.select({ o: orders, canteenName: canteens.name, collegeId: canteens.collegeId }).from(orders).innerJoin(canteens, eq(canteens.id, orders.canteenId)).where(eq(orders.id, orderId));
@@ -60,9 +61,12 @@ ordersRouter.post('/orders', optionalAuth, async (req, res) => {
   } else if (!b.guest) throw bad('Guest name and phone are required', 'GUEST_DETAILS');
   const pickup = b.pickupTime ? new Date(b.pickupTime) : null;
   if (pickup && pickup.getTime() < Date.now() - 60e3) throw bad('Pickup time is in the past');
-  const o = await placeOrder({ canteenId: b.canteenId, items: b.items, paymentMethod: b.paymentMethod, type, pickupTime: pickup, notes: b.notes, userId, guest: b.guest });
-  emitToCanteen(o.canteenId, 'order:new', { orderId: o.id, orderNo: o.orderNo });
-  emitToCanteen(o.canteenId, 'stock:update', { canteenId: o.canteenId });
+  const o = await placeOrder({ canteenId: b.canteenId, items: b.items, paymentMethod: b.paymentMethod, type, pickupTime: pickup,
+    notes: b.notes, userId, guest: b.guest, idempotencyKey: idempotencyKey(req) });
+  if (o.created) {
+    emitToCanteen(o.canteenId, 'order:new', { orderId: o.id, orderNo: o.orderNo });
+    emitToCanteen(o.canteenId, 'stock:update', { canteenId: o.canteenId });
+  }
   res.status(201).json(await orderView(o.id, true));
 });
 
@@ -123,9 +127,11 @@ ordersRouter.post('/canteens/:id/counter-orders', requireAuth, async (req, res) 
   const c = await canteenAccess(req.user!, req.params.id, 'canBill');
   const b = z.object({ items: itemsSchema, paymentMethod: z.enum(['CASH', 'UPI']), customerName: z.string().trim().max(80).optional(), customerPhone: phone.optional(), recordPaid: z.boolean().default(false), upiReference: z.string().max(60).optional() }).parse(req.body);
   const o = await placeOrder({ canteenId: c.id, items: b.items, paymentMethod: b.paymentMethod, type: 'WALKIN', createdByStaffId: req.user!.id,
-    guest: { name: b.customerName || 'Walk-in', phone: b.customerPhone || '0000000000' } });
-  if (b.recordPaid) await db.update(payments).set({ status: 'PAID', paidAt: new Date(), recordedById: req.user!.id, isDemo: false, gatewayRef: b.upiReference }).where(eq(payments.orderId, o.id));
-  emitToCanteen(c.id, 'order:new', { orderId: o.id, orderNo: o.orderNo });
+    guest: { name: b.customerName || 'Walk-in', phone: b.customerPhone || '0000000000' }, idempotencyKey: idempotencyKey(req),
+    idempotencyExtra: { recordPaid: b.recordPaid, upiReference: b.upiReference ?? null } });
+  if (b.recordPaid) await db.update(payments).set({ status: 'PAID', paidAt: new Date(), recordedById: req.user!.id, isDemo: false, gatewayRef: b.upiReference })
+    .where(and(eq(payments.orderId, o.id), eq(payments.status, 'PENDING')));
+  if (o.created) emitToCanteen(c.id, 'order:new', { orderId: o.id, orderNo: o.orderNo });
   res.status(201).json(await orderView(o.id, true));
 });
 
