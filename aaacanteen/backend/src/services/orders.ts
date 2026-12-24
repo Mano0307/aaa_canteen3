@@ -1,16 +1,19 @@
+import crypto from 'node:crypto';
 import { and, eq, sql, inArray } from 'drizzle-orm';
 import { db, schema, type Tx } from '../db/index.js';
 import { bad, conflict, notFound } from '../lib/errors.js';
 import { newTokenCode, todayStr } from '../lib/util.js';
 import { notifyLowStock } from './stock.js';
 
-const { foodItems, orders, orderItems, payments, collectionTokens, stationOrders, stockTransactions, canteens, dailyMenuItems, dailyMenus } = schema;
+const { foodItems, orders, orderItems, payments, collectionTokens, stationOrders, stockTransactions, canteens,
+  canteenDailyQueues, orderIdempotency } = schema;
 
 export interface PlaceOrderInput {
   canteenId: string; items: { foodItemId: string; quantity: number }[];
   paymentMethod: 'CASH' | 'UPI'; type: 'PREBOOK' | 'WALKIN' | 'GUEST';
   pickupTime?: Date | null; notes?: string; userId?: string | null;
-  guest?: { name: string; phone: string }; createdByStaffId?: string;
+  guest?: { name: string; phone: string }; createdByStaffId?: string; idempotencyKey?: string;
+  idempotencyExtra?: unknown;
 }
 
 /**
@@ -27,8 +30,31 @@ export async function placeOrder(p: PlaceOrderInput) {
   }
   if (!merged.size) throw bad('Cart is empty');
   const lines = [...merged].sort(([a], [b]) => (a < b ? -1 : 1)); // stable lock order avoids deadlocks
+  const requestHash = p.idempotencyKey ? crypto.createHash('sha256').update(JSON.stringify({
+    canteenId: p.canteenId, items: lines, paymentMethod: p.paymentMethod, type: p.type,
+    pickupTime: p.pickupTime?.toISOString() ?? null, notes: p.notes ?? null,
+    userId: p.userId ?? null, guest: p.guest ?? null, createdByStaffId: p.createdByStaffId ?? null,
+    extra: p.idempotencyExtra ?? null,
+  })).digest('hex') : '';
 
   return db.transaction(async (tx) => {
+    if (p.idempotencyKey) {
+      const inserted = await tx.insert(orderIdempotency).values({
+        idempotencyKey: p.idempotencyKey, requestHash,
+      }).onConflictDoNothing().returning();
+      if (!inserted.length) {
+        const [existing] = await tx.select().from(orderIdempotency)
+          .where(eq(orderIdempotency.idempotencyKey, p.idempotencyKey));
+        if (!existing) throw conflict('Idempotency key could not be resolved', 'IDEMPOTENCY_ERROR');
+        if (existing.requestHash !== requestHash) throw conflict('Idempotency key was used with different order details', 'IDEMPOTENCY_MISMATCH');
+        if (!existing.orderId) throw conflict('Idempotency request is still pending', 'IDEMPOTENCY_PENDING');
+        const [order] = await tx.select().from(orders).where(eq(orders.id, existing.orderId));
+        if (!order) throw notFound('Original order not found');
+        const [token] = await tx.select().from(collectionTokens).where(eq(collectionTokens.orderId, order.id));
+        return { ...order, tokenCode: token?.tokenCode ?? '', created: false };
+      }
+    }
+
     const [canteen] = await tx.select().from(canteens).where(eq(canteens.id, p.canteenId));
     if (!canteen || !canteen.isActive) throw notFound('Canteen not available');
     if (!canteen.isOpen) throw conflict('Canteen is currently closed', 'CANTEEN_CLOSED');
@@ -53,8 +79,15 @@ export async function placeOrder(p: PlaceOrderInput) {
 
     const [{ n }] = (await tx.execute(sql`select nextval('order_no_seq') as n`)).rows as any[];
     const orderNo = `AAA-${todayStr().replace(/-/g, '').slice(2)}-${n}`;
+    const [queue] = await tx.insert(canteenDailyQueues).values({
+      canteenId: p.canteenId, queueDate: today, lastNumber: 1,
+    }).onConflictDoUpdate({
+      target: [canteenDailyQueues.canteenId, canteenDailyQueues.queueDate],
+      set: { lastNumber: sql`${canteenDailyQueues.lastNumber} + 1` },
+    }).returning({ queueNumber: canteenDailyQueues.lastNumber });
     const [order] = await tx.insert(orders).values({
       orderNo, canteenId: p.canteenId, userId: p.userId ?? null, guestName: p.guest?.name, guestPhone: p.guest?.phone,
+      queueDate: today, queueNumber: queue.queueNumber,
       type: p.type, pickupTime: p.pickupTime ?? null, subtotal: subtotal.toFixed(2), total: subtotal.toFixed(2),
       notes: p.notes, createdByStaffId: p.createdByStaffId,
     }).returning();
@@ -74,7 +107,9 @@ export async function placeOrder(p: PlaceOrderInput) {
     }
     if (!tokenCode) throw new Error('Could not allocate token');
     for (const [name, qty, thr] of lowAlerts) await notifyLowStock(tx, p.canteenId, name, qty, thr);
-    return { ...order, tokenCode };
+    if (p.idempotencyKey) await tx.update(orderIdempotency).set({ orderId: order.id })
+      .where(eq(orderIdempotency.idempotencyKey, p.idempotencyKey));
+    return { ...order, tokenCode, created: true };
   });
 }
 

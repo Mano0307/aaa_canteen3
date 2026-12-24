@@ -3,11 +3,14 @@ export class ApiError extends Error {
 }
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: any; query?: Record<string, any> } = {}): Promise<T> {
+export async function api<T = any>(path: string, opts: { method?: string; body?: any; query?: Record<string, any>; headers?: Record<string, string> } = {}): Promise<T> {
   const qs = opts.query ? '?' + new URLSearchParams(Object.entries(opts.query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString() : '';
+  const headers = opts.headers
+    ? { ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...opts.headers }
+    : opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined;
   const res = await fetch(`${BASE}/api${path}${qs}`, {
     method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'), credentials: 'include',
-    headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => null);
