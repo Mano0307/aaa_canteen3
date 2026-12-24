@@ -1,0 +1,236 @@
+.home-auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--raise);
+  padding: 28px 24px;
+  animation: homeAuthFadeUp 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.home-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: homeAuthFadeIn 0.28s ease both;
+}
+
+.home-auth-title {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--navy);
+  text-align: center;
+}
+
+/* Sliding role tabs */
+.home-auth-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--light);
+  box-shadow: var(--inset);
+}
+
+.home-auth-tab-pill {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 3);
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: var(--raise-sm);
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.home-auth-tab {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.home-auth-tab.active {
+  color: var(--white);
+}
+
+/* Inputs */
+.home-auth-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-auth-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  background: var(--light);
+  box-shadow: var(--inset);
+  transition: box-shadow 0.2s ease;
+}
+
+.home-auth-field:focus-within {
+  box-shadow: var(--inset), 0 0 0 2px var(--primary);
+}
+
+.home-auth-icon {
+  font-size: 0.95rem;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.home-auth-field input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--navy);
+  outline: none;
+}
+
+.home-auth-field input::placeholder {
+  color: var(--muted);
+}
+
+/* Primary submit button */
+.home-auth-submit {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  padding: 13px 20px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--white);
+  background: linear-gradient(135deg, var(--primary), var(--navy));
+  box-shadow: var(--raise-sm);
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.2s ease;
+}
+
+.home-auth-submit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.25) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: homeAuthShine 3.2s ease-in-out infinite;
+}
+
+.home-auth-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.home-auth-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Feedback boxes */
+.home-auth-error {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: #fde4e1;
+  color: #9e1c1c;
+  font-size: 0.9rem;
+  font-weight: 600;
+  animation: homeAuthShake 0.35s ease;
+}
+
+.home-auth-note {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--light);
+  color: var(--navy);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Footer link */
+.home-auth-footer {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.home-auth-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@keyframes homeAuthFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes homeAuthFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes homeAuthShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+  75% { transform: translateX(-4px); }
+}
+
+@keyframes homeAuthShine {
+  0%, 65% { transform: translateX(-100%); }
+  100% { transform: translateX(120%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-auth-card,
+  .home-auth-form,
+  .home-auth-error,
+  .home-auth-submit::after {
+    animation: none !important;
+  }
+
+  .home-auth-tab-pill,
+  .home-auth-tab,
+  .home-auth-field,
+  .home-auth-submit {
+    transition: none !important;
+  }
+}
