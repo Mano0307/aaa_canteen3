@@ -25,6 +25,31 @@ export function applyTheme(t?: any) {
   for (const [k, v] of Object.entries(m)) { if (t?.[k]) r.setProperty(v, t[k]); else r.removeProperty(v); }
 }
 
+export const cartKey = (userId?: string | null) => (userId ? `aaac_cart:${userId}` : 'aaac_cart:guest');
+export const guestOrdersKey = (userId?: string | null) => (userId ? `aaac_guest_orders:${userId}` : 'aaac_guest_orders:guest');
+
+export interface GuestSession {
+  name: string;
+  visitorType: string;
+  canteenId?: string;
+  canteenName?: string;
+}
+const GUEST_SESSION_KEY = 'aaac_guest_session';
+export function getGuestSession(): GuestSession | null {
+  try {
+    const raw = sessionStorage.getItem(GUEST_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+export function setGuestSession(session: GuestSession) {
+  sessionStorage.setItem(GUEST_SESSION_KEY, JSON.stringify(session));
+}
+export function clearGuestSession() {
+  sessionStorage.removeItem(GUEST_SESSION_KEY);
+}
+
 // ───── auth ─────
 interface AuthCtx { user: Me | null; loading: boolean; login(e: string, p: string): Promise<Me>; logout(): Promise<void>; refresh(): Promise<void> }
 const Auth = createContext<AuthCtx>(null as any);
@@ -34,7 +59,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => { try { const me = await api<Me>('/auth/me'); setUser(me); if (me.theme) applyTheme(me.theme); } catch { setUser(null); } finally { setLoading(false); } }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const login = async (email: string, password: string) => { const me = await api<Me>('/auth/login', { body: { email, password } }); setUser(me); if (me.theme) applyTheme(me.theme); return me; };
-  const logout = async () => { await api('/auth/logout', { body: {} }); setUser(null); localStorage.removeItem('aaac_cart'); applyTheme(undefined); };
+  const logout = async () => {
+    const uid = user?.id;
+    await api('/auth/logout', { body: {} });
+    localStorage.removeItem(cartKey(uid));
+    localStorage.removeItem(guestOrdersKey(uid));
+    setUser(null);
+    applyTheme(undefined);
+  };
   return <Auth.Provider value={{ user, loading, login, logout, refresh }}>{children}</Auth.Provider>;
 }
 export const hasRole = (u: Me | null, ...r: Role[]) => !!u && u.roles.some((x) => r.includes(x));
@@ -66,8 +98,18 @@ interface CartCtx extends CartState { add(canteen: { id: string; name: string },
 const Cart = createContext<CartCtx>(null as any);
 export const useCart = () => useContext(Cart);
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [s, setS] = useState<CartState>(() => { try { return JSON.parse(localStorage.getItem('aaac_cart') || '') } catch { return { canteenId: null, canteenName: '', lines: [] }; } });
-  useEffect(() => { localStorage.setItem('aaac_cart', JSON.stringify(s)); }, [s]);
+  const { user } = useAuth();
+  const key = cartKey(user?.id);
+  const readCart = (k: string): CartState => {
+    try {
+      return JSON.parse(localStorage.getItem(k) || '');
+    } catch {
+      return { canteenId: null, canteenName: '', lines: [] };
+    }
+  };
+  const [s, setS] = useState<CartState>(() => readCart(key));
+  useEffect(() => { setS(readCart(key)); }, [key]);
+  useEffect(() => { localStorage.setItem(key, JSON.stringify(s)); }, [key, s]);
   const value = useMemo<CartCtx>(() => ({
     ...s,
     add: (c, l) => {

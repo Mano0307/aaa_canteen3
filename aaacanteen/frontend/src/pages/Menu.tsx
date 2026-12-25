@@ -74,7 +74,19 @@ export default function Menu() {
             <section key={name}>
               <div className="chalk-cat">{name}</div>
               <div className="bfoods">
-                {items.map((i: any) => <FoodCard key={i.id} item={i} board onAdd={add} />)}
+                {items.map((i: any) => {
+                  const line = cart.canteenId === c.id ? cart.lines.find((l) => l.foodItemId === i.id) : undefined;
+                  return (
+                    <FoodCard
+                      key={i.id}
+                      item={i}
+                      board
+                      qty={line?.quantity ?? 0}
+                      onAdd={add}
+                      onSetQty={(q) => cart.setQty(i.id, q)}
+                    />
+                  );
+                })}
               </div>
             </section>
           ))
