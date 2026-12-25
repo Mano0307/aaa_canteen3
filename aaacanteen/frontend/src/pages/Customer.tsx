@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, errMsg, imgUrl, rupees, when } from '../api';
 import { hasRole, roleLabel, useAuth, useCart, useLive, useToast } from '../state';
@@ -55,7 +55,6 @@ export function CartPage() {
 
 export function Checkout() {
   const { user } = useAuth(); const cart = useCart(); const nav = useNavigate(); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const checkoutAttempt = useRef<{ payload: string; key: string } | null>(null);
   const customer = hasRole(user, 'STUDENT', 'TEACHER'); const staffOnly = !!user && !customer;
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [pickup, setPickup] = useState(''); const [pay, setPay] = useState<'CASH' | 'UPI'>('CASH'); const [notes, setNotes] = useState('');
   useEffect(() => { if (user) { setName(user.fullName); setPhone(user.phone ?? ''); } }, [user]);
@@ -65,12 +64,7 @@ export function Checkout() {
     try {
       const body: any = { canteenId: cart.canteenId, items: cart.lines.map((l) => ({ foodItemId: l.foodItemId, quantity: l.quantity })), paymentMethod: pay, notes: notes || undefined, pickupTime: pickup ? new Date(pickup).toISOString() : undefined };
       if (!customer) body.guest = { name, phone };
-      const payload = JSON.stringify(body);
-      if (!checkoutAttempt.current || checkoutAttempt.current.payload !== payload) {
-        checkoutAttempt.current = { payload, key: crypto.randomUUID() };
-      }
-      const o = await api('/orders', { body, headers: { 'Idempotency-Key': checkoutAttempt.current.key } });
-      checkoutAttempt.current = null;
+      const o = await api('/orders', { body });
       if (!customer) { const g = JSON.parse(localStorage.getItem('aaac_guest_orders') || '[]'); localStorage.setItem('aaac_guest_orders', JSON.stringify([{ id: o.id, orderNo: o.orderNo, phone }, ...g].slice(0, 10))); }
       cart.clear(); nav(`/orders/${o.id}${customer ? '' : `?phone=${encodeURIComponent(phone)}`}`);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
