@@ -36,6 +36,13 @@
       "when": 1797450000000,
       "tag": "0004_canteen_ops_and_otp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798347861591,
+      "tag": "0005_cold_wiccan",
+      "breakpoints": true
     }
   ]
 }

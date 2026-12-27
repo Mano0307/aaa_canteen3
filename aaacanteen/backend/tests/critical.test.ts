@@ -4,6 +4,12 @@ import { eq, and, desc } from 'drizzle-orm';
 import { db, pool, schema } from '../src/db/index.js';
 import { resetDatabase, runSeed } from '../src/seed.js';
 import { app, login, ids, food, guest } from './helpers.js';
+import {
+  checkOrderStockAvailability,
+  reserveOrderStock,
+  commitOrderStock,
+  releaseOrderStock,
+} from '../src/services/stock.js';
 
 let G: Awaited<ReturnType<typeof ids>>;
 beforeAll(async () => { await resetDatabase(); await runSeed(); G = await ids(); });
@@ -228,5 +234,299 @@ describe('multi-college separation and super admin', () => {
     expect((await a.put('/api/admin/theme').send({ primary: '#112233' })).body.primary).toBe('#112233'); expect((await a.put('/api/admin/theme').send({ primary: 'red' })).status).toBe(400);
     expect((await a.get('/api/admin/inventory')).body.length).toBeGreaterThan(20);
     expect((await (await login('superadmin@aaacanteen.local')).get('/api/super/overview')).body.colleges).toBe(2);
+  });
+});
+
+describe('authoritative order stock availability', () => {
+  it('checks food and combined ingredient requirements correctly', async () => {
+    const [foodA] = await db.insert(schema.foodItems).values({
+      canteenId: G.oxford.id,
+      name: 'Availability Test Food A',
+      price: '20.00',
+      isPublished: true,
+      availableQty: 10,
+    }).returning();
+
+    const [foodB] = await db.insert(schema.foodItems).values({
+      canteenId: G.oxford.id,
+      name: 'Availability Test Food B',
+      price: '30.00',
+      isPublished: true,
+      availableQty: 10,
+    }).returning();
+
+    const [flour] = await db.insert(schema.ingredients).values({
+      canteenId: G.oxford.id,
+      name: 'Availability Test Flour',
+      unit: 'kg',
+      currentQty: '1.000',
+    }).returning();
+
+    const [sugar] = await db.insert(schema.ingredients).values({
+      canteenId: G.oxford.id,
+      name: 'Availability Test Sugar',
+      unit: 'kg',
+      currentQty: '0.200',
+    }).returning();
+
+    await db.insert(schema.recipes).values([
+      {
+        foodItemId: foodA.id,
+        ingredientId: flour.id,
+        qtyPerServing: '0.250',
+      },
+      {
+        foodItemId: foodB.id,
+        ingredientId: flour.id,
+        qtyPerServing: '0.250',
+      },
+      {
+        foodItemId: foodB.id,
+        ingredientId: sugar.id,
+        qtyPerServing: '0.100',
+      },
+    ]);
+
+    const items = [
+      { foodItemId: foodA.id, quantity: 2 },
+      { foodItemId: foodB.id, quantity: 2 },
+    ];
+
+    // Sufficient stock: flour 1.000 kg, sugar 0.200 kg.
+    const sufficient = await db.transaction((tx) =>
+      checkOrderStockAvailability(tx, {
+        canteenId: G.oxford.id,
+        items,
+      }),
+    );
+
+    expect(sufficient.available).toBe(true);
+    expect(sufficient.foodShortages).toHaveLength(0);
+    expect(sufficient.ingredientShortages).toHaveLength(0);
+
+    // Reduce sugar stock to create an ingredient shortage.
+    await db.update(schema.ingredients)
+      .set({ currentQty: '0.100' })
+      .where(eq(schema.ingredients.id, sugar.id));
+
+    const shortage = await db.transaction((tx) =>
+      checkOrderStockAvailability(tx, {
+        canteenId: G.oxford.id,
+        items,
+      }),
+    );
+
+    expect(shortage.available).toBe(false);
+    expect(shortage.ingredientShortages).toHaveLength(1);
+    expect(shortage.ingredientShortages[0].ingredientId).toBe(sugar.id);
+    expect(shortage.ingredientShortages[0].required).toBe(0.2);
+    expect(shortage.ingredientShortages[0].available).toBe(0.1);
+    expect(shortage.ingredientShortages[0].missing).toBe(0.1);
+
+    // Reduce food stock to create a food shortage too.
+    await db.update(schema.foodItems)
+      .set({ availableQty: 1 })
+      .where(eq(schema.foodItems.id, foodA.id));
+
+    const foodShortage = await db.transaction((tx) =>
+      checkOrderStockAvailability(tx, {
+        canteenId: G.oxford.id,
+        items,
+      }),
+    );
+
+    expect(foodShortage.available).toBe(false);
+    expect(foodShortage.foodShortages.some(
+      (item) => item.foodItemId === foodA.id,
+    )).toBe(true);
+  });
+
+  it('rejects an empty cart and invalid quantities', async () => {
+    await expect(
+      db.transaction((tx) =>
+        checkOrderStockAvailability(tx, {
+          canteenId: G.oxford.id,
+          items: [],
+        }),
+      ),
+    ).rejects.toThrow('Cart is empty');
+
+    await expect(
+      db.transaction((tx) =>
+        checkOrderStockAvailability(tx, {
+          canteenId: G.oxford.id,
+          items: [
+            { foodItemId: '00000000-0000-0000-0000-000000000000', quantity: 0 },
+          ],
+        }),
+      ),
+    ).rejects.toThrow('Quantity must be 1-20');
+  });
+  it('rejects recipe ingredients belonging to another canteen', async () => {
+  const [testFood] = await db.insert(schema.foodItems).values({
+    canteenId: G.oxford.id,
+    name: 'Cross Canteen Test Food',
+    price: '25.00',
+    isPublished: true,
+    availableQty: 5,
+  }).returning();
+
+  const [otherIngredient] = await db.insert(schema.ingredients).values({
+    canteenId: G.cambridge.id,
+    name: 'Other Canteen Ingredient',
+    unit: 'kg',
+    currentQty: '5.000',
+  }).returning();
+
+  await db.insert(schema.recipes).values({
+    foodItemId: testFood.id,
+    ingredientId: otherIngredient.id,
+    qtyPerServing: '0.100',
+  });
+
+  await expect(
+    db.transaction((tx) =>
+      checkOrderStockAvailability(tx, {
+        canteenId: G.oxford.id,
+        items: [{ foodItemId: testFood.id, quantity: 1 }],
+      }),
+    ),
+  ).rejects.toThrow('Invalid recipe');
+});
+});
+describe('order stock reservation lifecycle', () => {
+  it('reserves ingredient stock and commits it exactly once', async () => {
+    const [f] = await db.insert(schema.foodItems).values({
+  canteenId: G.oxford.id,
+  name: 'Reservation Test Dosa',
+  price: '25.00',
+  isPublished: true,
+  availableQty: 10,
+}).returning();
+
+    const [ingredient] = await db.insert(schema.ingredients).values({
+      canteenId: G.oxford.id,
+      name: 'Reservation Test Rice',
+      unit: 'kg',
+      currentQty: '5.000',
+      minThreshold: '0.500',
+    }).returning();
+
+    await db.insert(schema.recipes).values({
+      foodItemId: f.id,
+      ingredientId: ingredient.id,
+      qtyPerServing: '0.250',
+    });
+
+    const response = await request(app)
+      .post('/api/orders')
+      .send(body(G.oxford.id, [{ foodItemId: f.id, quantity: 2 }]));
+
+    expect(response.status).toBe(201);
+    const orderId = response.body.id;
+
+    const reservation = await db.transaction((tx) =>
+      reserveOrderStock(tx, orderId),
+    );
+
+    expect(reservation.status).toBe('ACTIVE');
+
+    const [afterReserve] = await db.select()
+      .from(schema.ingredients)
+      .where(eq(schema.ingredients.id, ingredient.id));
+
+    expect(Number(afterReserve.currentQty)).toBe(4.5);
+
+    // Repeating reservation must not deduct stock twice.
+    const repeated = await db.transaction((tx) =>
+      reserveOrderStock(tx, orderId),
+    );
+
+    expect(repeated.id).toBe(reservation.id);
+
+    const committed = await db.transaction((tx) =>
+      commitOrderStock(tx, orderId),
+    );
+
+    expect(committed.status).toBe('COMMITTED');
+
+    const [afterCommit] = await db.select()
+      .from(schema.ingredients)
+      .where(eq(schema.ingredients.id, ingredient.id));
+
+    expect(Number(afterCommit.currentQty)).toBe(4.5);
+
+    // Repeating commit must not create duplicate USED transactions.
+    await db.transaction((tx) => commitOrderStock(tx, orderId));
+
+    const usedTransactions = await db.select()
+      .from(schema.stockTransactions)
+      .where(
+        and(
+          eq(schema.stockTransactions.referenceId, orderId),
+          eq(schema.stockTransactions.ingredientId, ingredient.id),
+          eq(schema.stockTransactions.type, 'USED'),
+        ),
+      );
+
+    expect(usedTransactions).toHaveLength(1);
+  });
+
+  it('releases food and ingredient stock exactly once', async () => {
+  const [f] = await db.insert(schema.foodItems).values({
+  canteenId: G.oxford.id,
+  name: 'Release Test Dosa',
+  price: '25.00',
+  isPublished: true,
+  availableQty: 10,
+}).returning();
+
+    const [ingredient] = await db.insert(schema.ingredients).values({
+      canteenId: G.oxford.id,
+      name: 'Release Test Rice',
+      unit: 'kg',
+      currentQty: '5.000',
+    }).returning();
+
+    await db.insert(schema.recipes).values({
+      foodItemId: f.id,
+      ingredientId: ingredient.id,
+      qtyPerServing: '0.250',
+    });
+
+    const response = await request(app)
+      .post('/api/orders')
+      .send(body(G.oxford.id, [{ foodItemId: f.id, quantity: 2 }]));
+
+    expect(response.status).toBe(201);
+    const orderId = response.body.id;
+
+    await db.transaction((tx) => reserveOrderStock(tx, orderId));
+
+    expect(await qty(f.id)).toBe(8);
+
+    const released = await db.transaction((tx) =>
+      releaseOrderStock(tx, orderId),
+    );
+
+    expect(released.status).toBe('RELEASED');
+    expect(await qty(f.id)).toBe(10);
+
+    const [afterRelease] = await db.select()
+      .from(schema.ingredients)
+      .where(eq(schema.ingredients.id, ingredient.id));
+
+    expect(Number(afterRelease.currentQty)).toBe(5);
+
+    // Repeating release must not restore stock twice.
+    await db.transaction((tx) => releaseOrderStock(tx, orderId));
+
+    expect(await qty(f.id)).toBe(10);
+
+    const [finalIngredient] = await db.select()
+      .from(schema.ingredients)
+      .where(eq(schema.ingredients.id, ingredient.id));
+
+    expect(Number(finalIngredient.currentQty)).toBe(5);
   });
 });
