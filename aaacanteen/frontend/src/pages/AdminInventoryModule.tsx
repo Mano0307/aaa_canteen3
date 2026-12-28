@@ -263,30 +263,101 @@ export function PurchaseModule({ kind }: { kind: 'snack' | 'ingredient' }) {
   );
 }
 
+
 export function SupplierManagementPage() {
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [notice, setNotice] = useState('');
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setNotice(`Supplier "${name}" validated. Connect POST /api/admin/suppliers to persist.`);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const loadSuppliers = async () => {
+    try {
+      const data = await api<any[]>('/purchases/suppliers');
+      setSuppliers(data);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Failed to load suppliers');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => {
+    loadSuppliers();
+  }, []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setNotice('');
+    setSaving(true);
+
+    try {
+      await api('/purchases/suppliers', {
+        method: 'POST',
+        body: {
+          name: name.trim(),
+          phone: contact.trim() || undefined,
+        },
+      });
+
+      setNotice('Supplier added successfully!');
+      setName('');
+      setContact('');
+      await loadSuppliers();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Failed to add supplier');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="grid g2">
       <form className="card stack" onSubmit={submit}>
         <h2>Add Supplier</h2>
         {notice && <div className="notice">{notice}</div>}
-        <Field label="Supplier Name"><input required value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Contact / Notes"><input value={contact} onChange={(e) => setContact(e.target.value)} /></Field>
-        <button type="submit" className="btn sm">Add Supplier</button>
+
+        <Field label="Supplier Name">
+          <input required minLength={2} maxLength={120}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+
+        <Field label="Contact Phone">
+          <input maxLength={20}
+            value={contact}
+            onChange={(e) => setContact(e.target.value)}
+          />
+        </Field>
+
+        <button type="submit" className="btn sm" disabled={saving}>
+          {saving ? 'Saving...' : 'Add Supplier'}
+        </button>
       </form>
+
       <div className="card stack">
         <h2>Suppliers</h2>
-        <Empty>Connect GET /api/admin/suppliers to list, edit, and deactivate suppliers.</Empty>
+
+        {loading ? (
+          <p>Loading suppliers...</p>
+        ) : suppliers.length === 0 ? (
+          <Empty>No suppliers added yet.</Empty>
+        ) : (
+          suppliers.map((supplier) => (
+            <div className="notice" key={supplier.id}>
+              <b>{supplier.name}</b>
+              {supplier.phone && <p>Phone: {supplier.phone}</p>}
+              {supplier.email && <p>Email: {supplier.email}</p>}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
 }
+
 
 export function StockManagementPage() {
   const [opening, setOpening] = useState(0);
