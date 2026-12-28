@@ -56,10 +56,10 @@ export function CartPage() {
 
 export function Checkout() {
   const { user } = useAuth(); const cart = useCart(); const nav = useNavigate(); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const customer = hasRole(user, 'STUDENT', 'TEACHER'); const staffOnly = !!user && !customer;
+  const customer = hasRole(user, 'STUDENT', 'TEACHER' , 'GUEST'); const staffOnly = !!user && !customer;
   const guestSession = !customer ? getGuestSession() : null;
   const [name, setName] = useState(guestSession?.name ?? ''); const [phone, setPhone] = useState('');
-  const [pickup, setPickup] = useState(''); const [pay, setPay] = useState<'CASH' | 'UPI'>('CASH'); const [notes, setNotes] = useState('');
+  const [pickup, setPickup] = useState(''); const [pay, setPay] = useState<'UPI'>('UPI'); const [notes, setNotes] = useState('');
   useEffect(() => { if (user) { setName(user.fullName); setPhone(user.phone ?? ''); } }, [user]);
   if (!cart.lines.length) return <div className="page"><Empty>Your cart is empty. <Link to="/canteens">Browse menu</Link></Empty></div>;
   const submit = async (e: FormEvent) => {
@@ -105,8 +105,8 @@ export function Checkout() {
             </Field>
           )}
           <Field label="Pickup time (optional — leave empty for as soon as ready)"><input type="datetime-local" value={pickup} onChange={(e) => setPickup(e.target.value)} /></Field>
-          <Field label="Payment method"><select value={pay} onChange={(e) => setPay(e.target.value as any)}><option value="CASH">Cash at the counter</option><option value="UPI">UPI (demo mode)</option></select></Field>
-          {pay === 'UPI' && <div className="notice">UPI is in <b>demo mode</b>: it marks the order paid for testing only and moves no real money.</div>}
+          <Field label="Payment method"><select value={pay} onChange={() => setPay('UPI')}><option value="UPI">Google Pay (GPay / UPI)</option></select></Field>
+          <div className="notice">Prebooking uses <b>Google Pay (GPay / UPI)</b>. Complete payment to confirm your order.</div>
           <Field label="Notes for the kitchen (optional)"><textarea maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           <button className="btn red block" disabled={busy}>{busy ? 'Placing order…' : `Confirm order · ${rupees(cart.subtotal)}`}</button>
         </form>
@@ -118,8 +118,8 @@ export function Checkout() {
   );
 }
 
-const STEPS: [string, string][] = [['PLACED', 'Order placed'], ['ACCEPTED', 'Order accepted'], ['PREPARING', 'Preparing'], ['READY', 'Ready for pickup'], ['COLLECTED', 'Collected']];
-const stampKey: Record<string, string> = { PLACED: 'placedAt', ACCEPTED: 'acceptedAt', PREPARING: 'preparingAt', READY: 'readyAt', COLLECTED: 'collectedAt' };
+const STEPS: [string, string][] = [['PLACED', 'Order Confirmed'], ['PREPARING', 'Preparing'], ['READY', 'Ready for Pickup'], ['COLLECTED', 'Collected']];
+const stampKey: Record<string, string> = { PLACED: 'placedAt', PREPARING: 'preparingAt', READY: 'readyAt', COLLECTED: 'collectedAt' };
 export function Timeline({ o }: { o: any }) {
   if (o.status === 'CANCELLED') return <div className="result bad">This order was cancelled{o.cancelledAt ? ` at ${when(o.cancelledAt)}` : ''}. Any reserved items were returned to the menu.</div>;
   const idx = STEPS.findIndex(([k]) => k === o.status);

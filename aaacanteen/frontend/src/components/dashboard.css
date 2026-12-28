@@ -1,0 +1,187 @@
+ /* ───── Dashboard shell ───── */
+.app-shell { min-height: 100dvh; background: var(--bg); }
+.app-content { min-width: 0; min-height: 100dvh; display: flex; flex-direction: column; }
+
+/* Dark area behind the open sidebar. Sits under the sidebar, over the page. */
+.app-backdrop {
+  position: fixed; inset: 0; z-index: 75;
+  background: rgba(10, 18, 46, 0.45);
+  animation: appFade 0.2s ease-out both;
+}
+
+/* Sidebar: hidden until the hamburger opens it. Above the backdrop and the top bar. */
+.app-sidebar {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 80;
+  width: min(270px, 84vw);
+  background: var(--navy); color: #fff;
+  padding: 16px 12px 14px;
+  display: flex; flex-direction: column; gap: 4px;
+  overflow-y: auto;
+  box-shadow: 12px 0 34px rgba(10, 18, 46, 0.35);
+  transform: translateX(-104%);
+  visibility: hidden;
+  transition: transform 0.25s ease, visibility 0.25s;
+}
+.app-shell.is-open .app-sidebar { transform: none; visibility: visible; }
+
+/* ✕ close button inside the sidebar, top right */
+.app-close {
+  position: absolute; top: 12px; right: 12px;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 0; background: rgba(255, 255, 255, 0.12); color: #fff;
+  font-size: 0.95rem; font-weight: 800; cursor: pointer;
+  display: grid; place-items: center;
+}
+.app-close:hover { background: rgba(255, 255, 255, 0.22); }
+
+/* Brand: AAACanteen name, then the logo under it, centred */
+.app-brand {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 44px 0 16px; margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.app-brand__name { font-weight: 800; font-size: 1.25rem; letter-spacing: -0.02em; color: var(--gold); }
+.app-brand__logo {
+  width: 76px; height: 76px; object-fit: contain;
+  background: #fff; border-radius: 18px; padding: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+/* Sidebar items: never white. Inactive transparent, hover soft navy, active primary blue. */
+.app-nav { display: flex; flex-direction: column; gap: 4px; }
+.app-nav a,
+.app-nav button {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 40px; padding: 9px 12px;
+  border: 0; border-left: 3px solid transparent; border-radius: 12px;
+  background: transparent; color: rgba(255, 255, 255, 0.88);
+  font: 600 0.92rem var(--font); text-decoration: none; text-align: left; cursor: pointer;
+}
+.app-nav a:hover,
+.app-nav button:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.app-nav a:focus,
+.app-nav button:focus { background: transparent; outline: none; }
+.app-nav a:focus-visible { box-shadow: 0 0 0 2px var(--gold); }
+.app-nav a.active,
+.app-nav a.active:hover,
+.app-nav a.active:focus {
+  background: var(--primary); color: #fff;
+  border-left-color: var(--gold);
+  box-shadow: var(--raise-sm);
+}
+.app-nav a.sub { padding-left: 34px; font-size: 0.86rem; min-height: 34px; opacity: 0.92; }
+
+.app-spacer { flex: 1; min-height: 12px; }
+.app-who {
+  padding: 10px 12px; font-size: 0.8rem; opacity: 0.9;
+  border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 6px;
+}
+
+/* Cascade: items appear one by one when opened, and leave in reverse when closed */
+.app-shell.is-open .app-nav > * {
+  animation: appItemIn 0.28s ease-out both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+.app-shell.is-closing .app-nav > * {
+  animation: appItemOut 0.18s ease-in both;
+  animation-delay: calc((var(--n, 9) - var(--i, 0)) * 40ms);
+}
+@keyframes appItemIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes appItemOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-16px); } }
+@keyframes appFade { from { opacity: 0; } to { opacity: 1; } }
+
+/* College banner: logo, name and address, placed left of centre */
+.dash-banner {
+  background: var(--navy); color: #fff;
+  padding: 14px 20px;
+  border-bottom: 3px solid var(--gold);
+  display: flex; justify-content: center;
+}
+.dash-banner__inner {
+  width: 100%; max-width: 1100px;
+  display: flex; align-items: center; gap: 16px;
+}
+.dash-banner__logo {
+  width: 64px; height: 64px; object-fit: contain; flex: none;
+  background: #fff; border-radius: 14px; padding: 6px;
+}
+.dash-banner__text { min-width: 0; }
+.dash-banner__name { font-weight: 800; font-size: clamp(1.05rem, 2vw, 1.35rem); line-height: 1.2; }
+.dash-banner__addr { font-size: 0.85rem; opacity: 0.9; margin-top: 2px; }
+
+/* Top bar: hamburger, page title, bell (home pages only) */
+.app-topline {
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid rgba(20, 38, 92, 0.08);
+}
+.app-topline .topline__title { margin: 0; font-size: 1.15rem; }
+.app-menu-btn {
+  display: inline-grid; place-items: center;
+  width: 40px; height: 40px; padding: 0; flex: none;
+  border-radius: 10px; background: var(--white); color: var(--primary);
+  box-shadow: var(--raise-sm); border: 0; cursor: pointer;
+}
+
+/* Bell with red count and ring */
+.bell-btn {
+  position: relative; width: 44px; height: 44px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  background: var(--white); box-shadow: var(--raise-sm);
+  text-decoration: none; font-size: 1.15rem;
+}
+.bell-icon { display: inline-block; transform-origin: 50% 10%; }
+.bell-icon.is-ringing { animation: bellRing 0.8s ease-in-out; }
+.bell-count {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px;
+  background: #E52E20; color: #fff;
+  font-size: 0.74rem; font-weight: 800;
+  display: grid; place-items: center;
+  box-shadow: 0 0 0 2px #fff;
+  animation: badgePop 0.35s ease-out;
+}
+@keyframes bellRing {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(14deg); }
+  40% { transform: rotate(-12deg); }
+  60% { transform: rotate(10deg); }
+  80% { transform: rotate(-6deg); }
+}
+@keyframes badgePop { from { transform: scale(0.4); } to { transform: scale(1); } }
+
+/* ───── Profile page: centred in the body ───── */
+.profile-wrap { display: flex; justify-content: center; padding: 24px 12px; }
+.profile-card {
+  width: min(520px, 100%);
+  background: var(--white); border-radius: var(--radius);
+  box-shadow: var(--raise); padding: 22px;
+  display: grid; gap: 14px;
+}
+.profile-college {
+  display: flex; align-items: center; gap: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid rgba(20, 38, 92, 0.1);
+}
+.profile-college img {
+  width: 52px; height: 52px; object-fit: contain; flex: none;
+  background: #fff; border-radius: 12px; padding: 4px; box-shadow: var(--raise-sm);
+}
+.profile-college b { display: block; color: var(--navy); }
+.profile-college span { font-size: 0.82rem; color: var(--muted); }
+.profile-field { display: grid; gap: 6px; font-weight: 600; color: var(--navy); font-size: 0.9rem; }
+.profile-meta { margin: 0; font-size: 0.85rem; color: var(--muted); }
+.profile-card .btn { justify-self: start; }
+
+@media (max-width: 600px) {
+  .dash-banner { padding: 12px 14px; }
+  .dash-banner__inner { gap: 12px; }
+  .dash-banner__logo { width: 52px; height: 52px; }
+  .app-topline { padding: 8px 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar, .app-backdrop,
+  .app-shell .app-nav > *,
+  .bell-icon.is-ringing, .bell-count { animation: none !important; transition: none !important; }
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, errMsg, rupees } from '../api';
 import { useAuth, useToast, applyTheme, roleLabel } from '../state';
 import { AppShell } from '../components/Layouts';
@@ -15,29 +16,11 @@ import {
 
 type Tab = 'overview' | 'approvals' | 'users' | 'canteens' | 'departments' | 'inventory' | 'snack-purchase' | 'ingredient-purchase' | 'suppliers' | 'stock-mgmt' | 'profit' | 'reports' | 'orders' | 'theme';
 export default function Admin() {
-  const [tab, setTab] = useState<Tab>('overview');
+  const [sp, setSp] = useSearchParams();
+  const tab = (sp.get('tab') as Tab) || 'overview';
+  const setTab = (t: Tab) => setSp({ tab: t });
   return (
     <AppShell title="College admin">
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          ['overview', 'Overview'],
-          ['approvals', 'Approvals'],
-          ['users', 'Users'],
-          ['canteens', 'Canteens'],
-          ['departments', 'Departments'],
-          ['inventory', 'Inventory'],
-          ['snack-purchase', 'Snack Purchase'],
-          ['ingredient-purchase', 'Ingredient Purchase'],
-          ['suppliers', 'Suppliers'],
-          ['stock-mgmt', 'Stock Mgmt'],
-          ['profit', 'Profit'],
-          ['reports', 'Reports & PDF'],
-          ['orders', 'Orders & sales'],
-          ['theme', 'Theme'],
-        ]}
-      />
       {tab === 'overview' && <Overview go={setTab} />}
       {tab === 'approvals' && <Approvals />}
       {tab === 'users' && <Users />}

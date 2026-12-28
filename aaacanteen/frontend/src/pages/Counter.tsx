@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, errMsg, rupees, upload, when } from '../api';
 import { useAuth, useLive, useToast } from '../state';
 import { AppShell } from '../components/Layouts';
@@ -6,33 +7,44 @@ import { CanteenPicker, Empty, ErrorBox, Field, FoodImage, OrderLines, Qty, Stat
 
 type Tab = 'orders' | 'bill' | 'menu' | 'stock';
 export default function Counter() {
-  const { user } = useAuth(); const { canteens, canteenId, setCanteenId } = useStaffCanteens(user); const [tab, setTab] = useState<Tab>('orders');
-  const perm = user?.canteenPermissions.find((p) => p.canteenId === canteenId); const admin = user?.roles.includes('COLLEGE_ADMIN');
+  const { user } = useAuth();
+  const { canteens, canteenId, setCanteenId } = useStaffCanteens(user);
+  const [sp] = useSearchParams();
+  const tab = (sp.get('tab') as Tab) || 'orders';
+  const perm = user?.canteenPermissions.find((p) => p.canteenId === canteenId);
+  const admin = user?.roles.includes('COLLEGE_ADMIN');
   const can = (k: string) => admin || perm?.[k];
-  const tabs: [Tab, string][] = [['orders', 'Orders']]; if (can('canBill')) tabs.push(['bill', 'New bill']); if (can('canManageMenu')) tabs.push(['menu', 'Menu']); if (can('canManageStock')) tabs.push(['stock', 'Stock']);
   return (
     <AppShell title="Food counter">
       <div className="row between"><CanteenPicker canteens={canteens} value={canteenId} onChange={setCanteenId} /></div>
       {!canteenId ? <Empty>No canteen is assigned to your account yet.</Empty> : <>
-        <Tabs tabs={tabs} value={tab} onChange={setTab} />
         {tab === 'orders' && <OrdersTab canteenId={canteenId} canBill={!!can('canBill')} canCollect={!!can('canCollect')} />}
-        {tab === 'bill' && <BillTab canteenId={canteenId} />}
-        {tab === 'menu' && <MenuTab canteenId={canteenId} />}
-        {tab === 'stock' && <StockTab canteenId={canteenId} />}
+        {tab === 'bill' && can('canBill') && <BillTab canteenId={canteenId} />}
+        {tab === 'menu' && can('canManageMenu') && <MenuTab canteenId={canteenId} />}
+        {tab === 'stock' && can('canManageStock') && <StockTab canteenId={canteenId} />}
       </>}
     </AppShell>
   );
 }
 
+/** Active / Finished filter now comes from the sidebar (?show=active or ?show=done). No top strip here. */
 function OrdersTab({ canteenId, canBill, canCollect }: { canteenId: string; canBill: boolean; canCollect: boolean }) {
-  const toast = useToast(); const [rows, setRows] = useState<any[] | null>(null); const [search, setSearch] = useState(''); const [show, setShow] = useState('active');
-  const load = useCallback(() => api(`/canteens/${canteenId}/orders`, { query: { status: show === 'active' ? 'PLACED,ACCEPTED,PREPARING,READY' : 'COLLECTED,CANCELLED', search: search || undefined, date: show === 'active' ? undefined : undefined } }).then(setRows).catch(() => setRows([])), [canteenId, show, search]);
-  useEffect(() => { load(); }, [load]); const live = useLive(load, true, 8000);
+  const toast = useToast();
+  const [sp] = useSearchParams();
+  const show = sp.get('show') === 'done' ? 'done' : 'active';
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [search, setSearch] = useState('');
+  const load = useCallback(() => api(`/canteens/${canteenId}/orders`, { query: { status: show === 'active' ? 'PLACED,PREPARING,READY' : 'COLLECTED,CANCELLED', search: search || undefined } }).then(setRows).catch(() => setRows([])), [canteenId, show, search]);
+  useEffect(() => { load(); }, [load]);
+  const live = useLive(load, true, 8000);
   const act = async (fn: () => Promise<any>, m: string) => { try { await fn(); toast(m); load(); } catch (e) { toast(errMsg(e), 'err'); } };
-  const NEXT: Record<string, [string, string]> = { PLACED: ['ACCEPTED', 'Accept'], ACCEPTED: ['PREPARING', 'Start preparing'], PREPARING: ['READY', 'Mark ready'] };
+  const NEXT: Record<string, [string, string]> = { PLACED: ['PREPARING', 'Start preparing'], PREPARING: ['READY', 'Mark ready'] };
   return (
     <div className="stack">
-      <div className="row"><Tabs tabs={[['active', 'Active'], ['done', 'Finished today']]} value={show} onChange={setShow} /><input style={{ maxWidth: 260 }} placeholder="Search order no. or name" aria-label="Search orders" value={search} onChange={(e) => setSearch(e.target.value)} /><span className="small muted">{live ? '● Live' : 'Auto-refreshing'}</span></div>
+      <div className="row">
+        <input style={{ maxWidth: 320 }} placeholder="Search order no. or name" aria-label="Search orders" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <span className="small muted">{live ? '● Live' : 'Auto-refreshing'}</span>
+      </div>
       {!rows ? <Empty>Loading…</Empty> : !rows.length ? <Empty>No orders here.</Empty> : <div className="grid g3">{rows.map((o) => (
         <div className="ordercard" key={o.id}><div className="row between"><b>{o.orderNo}</b><StatusBadge s={o.status} /></div>
           <div className="small muted">{o.guestName ?? 'Customer'} · {when(o.placedAt)} · token <b>{o.tokenCode}</b></div><OrderLines o={o} />
