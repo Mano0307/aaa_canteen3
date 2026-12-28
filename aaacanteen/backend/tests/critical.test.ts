@@ -16,7 +16,12 @@ beforeAll(async () => { await resetDatabase(); await runSeed(); G = await ids();
 afterAll(async () => { await pool.end(); });
 const body = (canteenId: string, items: { foodItemId: string; quantity: number }[], extra: any = {}) => ({ canteenId, items, paymentMethod: 'CASH', guest, ...extra });
 const qty = async (id: string) => (await db.select().from(schema.foodItems).where(eq(schema.foodItems.id, id)))[0].availableQty;
-const setQty = (id: string, n: number) => db.update(schema.foodItems).set({ availableQty: n }).where(eq(schema.foodItems.id, id));
+const setQty = async (id: string, n: number) => {
+  await db.update(schema.foodItems).set({ availableQty: n }).where(eq(schema.foodItems.id, id));
+  const mgr = await login('admin@aaacet.ac.in');
+  const r = await mgr.post(`/api/food/${id}/publish`).send({ quantity: n });
+  if (r.status !== 200) throw new Error(`publish ${id} -> ${r.status} ${JSON.stringify(r.body)}`);
+};
 
 describe('daily stock management', () => {
   it('computes closing = opening + received - used - wastage and keeps append-only history', async () => {
@@ -403,6 +408,7 @@ describe('order stock reservation lifecycle', () => {
   isPublished: true,
   availableQty: 10,
 }).returning();
+    await setQty(f.id, 10);
 
     const [ingredient] = await db.insert(schema.ingredients).values({
       canteenId: G.oxford.id,
@@ -480,6 +486,7 @@ describe('order stock reservation lifecycle', () => {
   isPublished: true,
   availableQty: 10,
 }).returning();
+  await setQty(f.id, 10);
 
     const [ingredient] = await db.insert(schema.ingredients).values({
       canteenId: G.oxford.id,
