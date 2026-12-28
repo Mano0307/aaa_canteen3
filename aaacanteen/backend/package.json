@@ -1,4 +1,4 @@
-{
+ {
   "name": "aaacanteen-backend",
   "version": "1.0.0",
   "description": "",
@@ -9,6 +9,7 @@
     "seed": "tsx src/seed.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:fresh": "tsx scripts/migrate.ts",
     "test": "vitest run",
     "migrate": "drizzle-kit migrate",
     "create-super-admin": "tsx scripts/create-super-admin.ts",
