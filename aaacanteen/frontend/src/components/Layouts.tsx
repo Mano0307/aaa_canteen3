@@ -27,6 +27,7 @@ const NAV: Record<string, NavItem[]> = {
     { to: '/track', label: 'Track Order', icon: '🔎' },
   ],
   counter: [
+    { to: '/staff/pickup', label: 'Pickup Queue', icon: '📦' },
     { to: '/counter?tab=orders&show=active', label: 'Active orders', icon: '⏳' },
     { to: '/counter?tab=orders&show=done', label: 'Finished today', icon: '✅' },
     { to: '/counter?tab=bill', label: 'New bill', icon: '💳' },

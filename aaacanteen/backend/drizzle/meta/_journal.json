@@ -1,4 +1,4 @@
- {
+{
   "version": "7",
   "dialect": "postgresql",
   "entries": [
@@ -49,6 +49,13 @@
       "version": "7",
       "when": 1798347861592,
       "tag": "0006_queue_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798563242562,
+      "tag": "0007_guest_tracking_slug",
       "breakpoints": true
     }
   ]

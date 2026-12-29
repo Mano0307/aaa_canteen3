@@ -5,6 +5,9 @@ import { Login, Register } from './pages/Auth';
 import Menu from './pages/Menu';
 import { CartPage, Checkout, CustomerHome, MyOrders, OrderView } from './pages/Customer';
 import TrackPage from './pages/TrackOrder';
+import GuestCheckout from './pages/GuestCheckout';
+import GuestTrack from './pages/GuestTrack';
+import StaffPickup from './pages/StaffPickup';
 import Feedback from './pages/Feedback';
 import Profile from './pages/Profile';
 import { NotificationsPage as Notifications } from './pages/NotificationsPage';
@@ -23,6 +26,8 @@ export default function App() {
         <Route path="/c/:canteenId" element={<Menu />} />
         <Route path="/cart" element={<CartPage />} />
         <Route path="/checkout" element={<Checkout />} />
+        <Route path="/guest/checkout" element={<GuestCheckout />} />
+        <Route path="/track/:slug" element={<GuestTrack />} />
         <Route path="/help" element={<HelpPage />} />
         <Route path="/contact" element={<ContactPage />} />
       </Route>
@@ -44,6 +49,7 @@ export default function App() {
         <Route path="/operations" element={<RequireRole roles={['CANTEEN_OPERATIONS', 'KITCHEN', 'COLLECTION', 'FOOD_COUNTER', 'COLLEGE_ADMIN']}><CanteenOperations /></RequireRole>} />
         <Route path="/kitchen" element={<RequireRole roles={['CANTEEN_OPERATIONS', 'KITCHEN', 'FOOD_COUNTER', 'COLLEGE_ADMIN']}><Kitchen /></RequireRole>} />
         <Route path="/collect" element={<RequireRole roles={['CANTEEN_OPERATIONS', 'COLLECTION', 'FOOD_COUNTER', 'COLLEGE_ADMIN']}><Collection /></RequireRole>} />
+        <Route path="/staff/pickup" element={<RequireRole roles={['FOOD_COUNTER', 'CANTEEN_OPERATIONS', 'KITCHEN', 'COLLECTION', 'COLLEGE_ADMIN']}><StaffPickup /></RequireRole>} />
         <Route path="/admin" element={<RequireRole roles={['COLLEGE_ADMIN']}><Admin /></RequireRole>} />
         <Route path="/super" element={<RequireRole roles={['SUPER_ADMIN']}><Super /></RequireRole>} />
       </Route>

@@ -145,6 +145,7 @@ export const orders = pgTable('orders', {
   queueNumber: integer('queue_number').notNull(),
   userId: uuid('user_id').references(() => users.id),
   guestName: text('guest_name'), guestPhone: text('guest_phone'),
+  trackingSlug: text('tracking_slug').unique(),
   type: orderType('type').default('PREBOOK').notNull(),
   status: orderStatus('status').default('PLACED').notNull(),
   pickupTime: timestamp('pickup_time', { withTimezone: true }),

@@ -4,6 +4,7 @@ import { api, imgUrl } from '../api';
 import { getGuestSession, useAuth, useCollege } from '../state';
 import { Empty } from '../components/ui';
 import { Register } from './Auth';
+import { ActiveOrderBanner } from '../components/ActiveOrderBanner';
 
 export function CanteenList({ collegeId }: { collegeId: string }) {
   const [list, setList] = useState<any[] | null>(null);
@@ -80,5 +81,10 @@ export default function Landing() {
 
   if (loading || user) return <Empty>Loading…</Empty>;
 
-  return <Register />;
+  return (
+    <>
+      <ActiveOrderBanner />
+      <Register />
+    </>
+  );
 }
