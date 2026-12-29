@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { eq, and } from 'drizzle-orm';
 import { db, pool, schema } from '../src/db/index.js';
@@ -30,19 +30,21 @@ describe('public browsing & canteen separation', () => {
 });
 
 describe('registration, approval and authentication', () => {
-  const stu = (o: any = {}) => ({ accountType: 'STUDENT', fullName: 'New Student', email: 'new.student@aaacet.ac.in', phone: '9111111111', collegeId: G?.college?.id, departmentId: G?.dept?.id, registerNo: '22CSE100', yearOfStudy: 2, password: 'Passw0rd!', confirmPassword: 'Passw0rd!', ...o });
-  it('student on the college domain is stored in DB, active, and hashed (no section required)', async () => {
+  // Current signup: name, college email, password and confirmation only. No register number.
+  const stu = (o: any = {}) => ({ accountType: 'STUDENT', fullName: 'New Student', email: 'new.student@aaacet.ac.in', phone: '9111111111', collegeId: G?.college?.id, departmentId: G?.dept?.id, yearOfStudy: 2, password: 'Passw0rd!', confirmPassword: 'Passw0rd!', ...o });
+
+  it('student on the college domain is stored in DB, active, and hashed (no register number stored)', async () => {
     const r = await request(app).post('/api/auth/register').send(stu({ collegeId: G.college.id, departmentId: G.dept.id })); expect(r.status).toBe(201); expect(r.body.status).toBe('ACTIVE');
     const [u] = await db.select().from(schema.users).where(eq(schema.users.email, 'new.student@aaacet.ac.in'));
-    expect(u.email).toBe('new.student@aaacet.ac.in'); expect(u.passwordHash).toMatch(/^\$argon2/); expect(u.passwordHash).not.toContain('Passw0rd');
+    expect(u.email).toBe('new.student@aaacet.ac.in'); expect(u.registerNo).toBeNull(); expect(u.passwordHash).toMatch(/^\$argon2/); expect(u.passwordHash).not.toContain('Passw0rd');
     const l = await request(app).post('/api/auth/login').send({ email: 'new.student@aaacet.ac.in', password: 'Passw0rd!' }); expect(l.status).toBe(200); expect(l.body.roles).toEqual(['STUDENT']);
     expect(l.body.passwordHash).toBeUndefined();
   });
-  it('rejects duplicate email', async () => {
+  it('rejects a duplicate email with 409', async () => {
     const r = await request(app).post('/api/auth/register').send(stu({ collegeId: G.college.id, departmentId: G.dept.id })); expect(r.status).toBe(409);
   });
   it('rejects wrong domain (including old aaa.edu.in), weak password, mismatched confirm', async () => {
-    const base = stu({ collegeId: G.college.id, departmentId: G.dept.id, registerNo: 'X1' });
+    const base = stu({ collegeId: G.college.id, departmentId: G.dept.id });
     expect((await request(app).post('/api/auth/register').send({ ...base, email: 'a@gmail.com' })).status).toBe(400);
     expect((await request(app).post('/api/auth/register').send({ ...base, email: 'student@aaa.edu.in' })).status).toBe(400);
     expect((await request(app).post('/api/auth/register').send({ ...base, email: 'b@aaacet.ac.in', password: 'short', confirmPassword: 'short' })).status).toBe(400);

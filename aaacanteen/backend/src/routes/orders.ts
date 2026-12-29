@@ -73,9 +73,23 @@ ordersRouter.get('/orders/mine', requireAuth, async (req, res) => {
 });
 
 ordersRouter.get('/orders/track', async (req, res) => {
-  const { orderNo, phone: ph } = z.object({ orderNo: z.string().min(3), phone }).parse(req.query);
-  const [o] = await db.select().from(orders).where(eq(orders.orderNo, orderNo.trim()));
-  if (!o || !o.guestPhone || o.guestPhone.replace(/\D/g, '') !== ph.replace(/\D/g, '')) throw notFound('No matching order');
+  const { orderNo, phone: ph } = z.object({
+    orderNo: z.string().min(3),
+    phone: z.string().min(6),
+  }).parse(req.query);
+
+  const [o] = await db.select().from(orders).where(eq(orders.orderNo, orderNo.trim().toUpperCase()));
+  if (!o) throw notFound('No matching order');
+
+  const want = ph.replace(/\D/g, '').slice(-10);
+  let stored = o.guestPhone ?? null;
+  if (!stored && o.userId) {
+    const [owner] = await db.select({ phone: users.phone }).from(users).where(eq(users.id, o.userId));
+    stored = owner?.phone ?? null;
+  }
+  const have = (stored ?? '').replace(/\D/g, '').slice(-10);
+  if (!have || have !== want) throw notFound('No matching order');
+
   res.json(await orderView(o.id, true));
 });
 
