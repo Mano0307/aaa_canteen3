@@ -22,7 +22,6 @@ const NAV: Record<string, NavItem[]> = {
   customer: [
     { to: '/home', label: 'Home', icon: '🏠' },
     { to: '/orders', label: 'My Orders', icon: '🧾' },
-    { to: '/order-details', label: 'Order details', icon: '📋' },
     { to: '/notifications', label: 'Notifications', icon: '🔔' },
     { to: '/profile', label: 'Profile', icon: '👤' },
     { to: '/track', label: 'Track Order', icon: '🔎' },
@@ -231,16 +230,6 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
     return () => window.removeEventListener('keydown', onKey);
   }, [open, closeNav]);
 
-  const openLatestOrder = async () => {
-    try {
-      const orders: any[] = await api('/orders/mine');
-      const current = orders.find((o) => !['COLLECTED', 'CANCELLED'].includes(o.status));
-      nav(current ? `/orders/${current.id}` : '/orders?empty=1');
-    } catch {
-      nav('/orders?empty=1');
-    }
-  };
-
   if (!user) return null;
   const firstName = (user.fullName ?? '').split(' ')[0] || 'My';
 
@@ -250,20 +239,13 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
 
       <aside className="app-sidebar" aria-label="Main navigation" style={{ '--n': items.length + 1 } as any}>
         <button type="button" className="app-close" onClick={closeNav} aria-label="Close navigation menu">✕</button>
-        <div className="app-brand">
-          <div className="app-brand__name">AAACanteen</div>
+        <div className="app-brand" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 6 }}>
           <img className="app-brand__logo" src={college?.logoUrl ? imgUrl(college.logoUrl) : LOGO} alt="" />
+          <div className="app-brand__name">AAA canteen</div>
         </div>
 
         <nav className="app-nav">
           {items.map((i, idx) => {
-            if (i.to === '/order-details') {
-              return (
-                <button key={i.to} type="button" style={{ '--i': idx } as any} onClick={openLatestOrder}>
-                  <span aria-hidden>{i.icon}</span>{i.label}
-                </button>
-              );
-            }
             const active = isItemActive(i.to, loc.pathname, loc.search);
             const cls = [active ? 'active' : '', i.sub ? 'sub' : ''].filter(Boolean).join(' ') || undefined;
             return (

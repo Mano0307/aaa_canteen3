@@ -5,6 +5,7 @@ import { Login, Register } from './pages/Auth';
 import Menu from './pages/Menu';
 import { CartPage, Checkout, CustomerHome, MyOrders, OrderView } from './pages/Customer';
 import TrackPage from './pages/TrackOrder';
+import Feedback from './pages/Feedback';
 import Profile from './pages/Profile';
 import { NotificationsPage as Notifications } from './pages/NotificationsPage';
 import Counter from './pages/Counter';
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/orders/:id" element={<OrderView />} />
         <Route path="/home" element={<RequireRole roles={['STUDENT', 'TEACHER', 'GUEST']}><CustomerHome /></RequireRole>} />
         <Route path="/orders" element={<RequireRole roles={['STUDENT', 'TEACHER', 'GUEST']}><MyOrders /></RequireRole>} />
+        <Route path="/feedback/:id" element={<RequireRole roles={['STUDENT', 'TEACHER', 'GUEST']}><Feedback /></RequireRole>} />
         <Route path="/notifications" element={<RequireRole><Notifications /></RequireRole>} />
         <Route path="/profile" element={<RequireRole><Profile /></RequireRole>} />
         <Route path="/counter" element={<RequireRole roles={['FOOD_COUNTER', 'COLLEGE_ADMIN']}><Counter /></RequireRole>} />

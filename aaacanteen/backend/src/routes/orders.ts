@@ -13,6 +13,7 @@ import { emitToCanteen, emitToUser } from '../realtime.js';
 import { audit } from '../lib/audit.js';
 import { todayStr } from '../lib/util.js';
 import { commitOrderStock, releaseOrderStock } from '../services/stock.js';
+import { notifyOrderStatus } from '../services/notify.js';
 
 const { orders, orderItems, payments, collectionTokens, canteens, users, collectionLogs } = schema;
 export const ordersRouter = Router();
@@ -270,6 +271,7 @@ ordersRouter.post('/orders/:id/status', requireAuth, async (req, res) => {
   if (!o) throw notFound('Order not found');
   await canteenAccess(req.user!, o.canteenId, ['canKitchen', 'canBill']);
   await advanceOrder(o.id, o.canteenId, status, req.user!.id);
+  await notifyOrderStatus(o.id, o.userId, o.orderNo, status);
   emitToCanteen(o.canteenId, 'order:update', { orderId: o.id, status });
   if (o.userId) emitToUser(o.userId, 'order:update', { orderId: o.id, status });
   res.json(await orderView(o.id, true));
@@ -298,7 +300,7 @@ ordersRouter.post('/canteens/:id/collection/confirm', requireAuth, async (req, r
   const { token } = tokenBody.parse(req.body);
   await collectionGuard(req, req.params.id, token);
   const r = await confirmCollection(req.user!.id, req.params.id, token);
-  if (r.result === 'SUCCESS') { emitToCanteen(req.params.id, 'order:update', { orderId: r.order!.id, status: 'COLLECTED' }); if (r.order!.userId) emitToUser(r.order!.userId, 'order:update', { orderId: r.order!.id, status: 'COLLECTED' }); }
+  if (r.result === 'SUCCESS') { await notifyOrderStatus(r.order!.id, r.order!.userId, r.order!.orderNo, 'COLLECTED'); emitToCanteen(req.params.id, 'order:update', { orderId: r.order!.id, status: 'COLLECTED' }); if (r.order!.userId) emitToUser(r.order!.userId, 'order:update', { orderId: r.order!.id, status: 'COLLECTED' }); }
   res.status(r.result === 'SUCCESS' ? 200 : 422).json({ ...pub(r), collected: r.result === 'SUCCESS' });
 });
 
@@ -312,6 +314,13 @@ ordersRouter.get('/canteens/:id/collection/history', requireAuth, async (req, re
   const c = await canteenAccess(req.user!, req.params.id, 'canCollect');
   res.json(await db.select({ log: collectionLogs, staffName: users.fullName }).from(collectionLogs).leftJoin(users, eq(users.id, collectionLogs.staffId))
     .where(eq(collectionLogs.canteenId, c.id)).orderBy(desc(collectionLogs.createdAt)).limit(100));
+});
+
+ordersRouter.get('/orders/:id/feedback', requireAuth, async (req, res) => {
+  const [o] = await db.select().from(orders).where(and(eq(orders.id, req.params.id), eq(orders.userId, req.user!.id)));
+  if (!o) throw notFound('Order not found');
+  const [fb] = await db.select().from(schema.feedback).where(eq(schema.feedback.orderId, o.id));
+  res.json(fb ?? null);
 });
 
 ordersRouter.post('/orders/:id/feedback', requireAuth, async (req, res) => {

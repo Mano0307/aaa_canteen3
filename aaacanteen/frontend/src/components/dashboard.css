@@ -190,3 +190,14 @@
 .dash-banner__link:hover { text-decoration: underline; }
 .dash-banner__link--btn { padding: 0; }
 @media (max-width: 600px) { .dash-banner__actions { gap: 10px; flex-wrap: wrap; } }
+
+
+/* Search icon inside all dashboard search inputs */
+.app-shell input[type="search"],
+.app-shell input[placeholder*="Search" i] {
+  padding-left: 36px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235d6078' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 12px center;
+  background-size: 16px 16px;
+}

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, errMsg, rupees, when } from '../api';
 import { AppShell } from '../components/Layouts';
 
@@ -20,6 +21,7 @@ export default function TrackPage() {
   const [orderNo, setOrderNo] = useState('');
   const [phone, setPhone] = useState('');
   const [order, setOrder] = useState<any>(null);
+  const [fading, setFading] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -28,7 +30,12 @@ export default function TrackPage() {
     setErr(''); setOrder(null); setBusy(true);
     try {
       const q = new URLSearchParams({ orderNo: orderNo.trim().toUpperCase(), phone: phone.trim() });
-      setOrder(await api<any>(`/orders/track?${q.toString()}`));
+      const data = await api<any>(`/orders/track?${q.toString()}`);
+      setFading(true);
+      setTimeout(() => {
+        setOrder(data);
+        setFading(false);
+      }, 400);
     } catch (x) {
       setErr(errMsg(x));
     } finally {
@@ -61,18 +68,30 @@ export default function TrackPage() {
         @media (prefers-reduced-motion: reduce) { .trk-steps *, .trk-in { animation:none !important; transition:none !important; } }
       `}</style>
 
-      <div className="stack">
-        <form className="trk-card stack" onSubmit={submit} style={{ maxWidth: 520 }}>
-          <h2 style={{ margin: 0 }}>Track your order</h2>
-          {err && <div className="error" role="alert">{err}</div>}
-          <label className="field"><span>Order number (e.g. AAA-261229-1001)</span>
-            <input required value={orderNo} onChange={(e) => setOrderNo(e.target.value)} />
-          </label>
-          <label className="field"><span>Phone number used for the order</span>
-            <input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </label>
-          <button className="btn block" disabled={busy}>{busy ? 'Checking…' : 'Track order'}</button>
-        </form>
+      <div className="stack" style={{ minHeight: '70vh', display: 'flex', flexDirection: 'column', justifyContent: order ? 'flex-start' : 'center' }}>
+        {!order && (
+          <form
+            className="trk-card stack"
+            onSubmit={submit}
+            style={{
+              maxWidth: 520,
+              width: '100%',
+              margin: 'auto',
+              opacity: fading ? 0 : 1,
+              transition: 'opacity 400ms ease',
+            }}
+          >
+            <h2 style={{ margin: 0 }}>Track your order</h2>
+            {err && <div className="error" role="alert">{err}</div>}
+            <label className="field"><span>Order number (e.g. AAA-261229-1001)</span>
+              <input required value={orderNo} onChange={(e) => setOrderNo(e.target.value)} />
+            </label>
+            <label className="field"><span>Phone number used for the order</span>
+              <input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            <button className="btn block" disabled={busy}>{busy ? 'Checking…' : 'Track order'}</button>
+          </form>
+        )}
 
         {order && (
           <div className="grid g3 trk-in">
@@ -107,8 +126,12 @@ export default function TrackPage() {
               ))}
               <div className="line"><b>Total</b><b>{rupees(order.total)}</b></div>
               <p className="small muted">Placed {when(order.placedAt)}</p>
+              {order.updatedAt && <p className="small muted">Last updated {when(order.updatedAt)}</p>}
               {order.payment && (
                 <p>Payment: <b>{order.payment.status}</b> {order.payment.method}{order.payment.isDemo ? ' (demo)' : ''}</p>
+              )}
+              {order.status === 'COLLECTED' && (
+                <Link className="btn" to={`/feedback/${order.id}`}>Rate your order</Link>
               )}
             </div>
           </div>

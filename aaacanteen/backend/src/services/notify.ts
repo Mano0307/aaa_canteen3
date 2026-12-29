@@ -56,9 +56,16 @@ export async function notifyOrderStatus(
 ) {
   const notice = STATUS_NOTICE[status];
   if (!userId || !notice) return;
+  const kind = `ORDER|${orderId}|${status}`;
+  const [existing] = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.kind, kind)))
+    .limit(1);
+  if (existing) return;
   await db.insert(notifications).values({
     userId,
-    kind: `ORDER|${orderId}|${status}`,
+    kind,
     title: notice[0],
     body: `${orderNo}: ${notice[1]}`,
   });

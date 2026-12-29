@@ -537,3 +537,62 @@ describe('order stock reservation lifecycle', () => {
     expect(Number(finalIngredient.currentQty)).toBe(5);
   });
 });
+
+
+describe('order notifications and feedback', () => {
+  it('creates one notification per status (PREPARING, READY, COLLECTED) with no duplicate on repeated READY, and supports GET/POST feedback', async () => {
+    const f = await food(G.oxford.id, 'Idli');
+    await setQty(f.id, 10);
+
+    const s = await login('student@aaacet.ac.in');
+    const k = await login('kitchen.oxford@aaacet.ac.in');
+    const c = await login('counter.oxford@aaacet.ac.in');
+    const col = await login('collect.oxford@aaacet.ac.in');
+
+    const orderRes = await s.post('/api/orders').send({
+      canteenId: G.oxford.id,
+      items: [{ foodItemId: f.id, quantity: 1 }],
+      paymentMethod: 'CASH',
+    });
+    expect(orderRes.status).toBe(201);
+    const o = orderRes.body;
+
+    // Feedback before collection -> 409; GET -> null
+    expect((await s.get(`/api/orders/${o.id}/feedback`)).body).toBeNull();
+    expect((await s.post(`/api/orders/${o.id}/feedback`).send({ rating: 5, comment: 'Too early' })).status).toBe(409);
+
+    // Pay cash
+    expect((await c.post(`/api/orders/${o.id}/payment`).send({ status: 'PAID' })).status).toBe(200);
+
+    // Move ACCEPTED -> PREPARING -> READY
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'ACCEPTED' })).status).toBe(200);
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'PREPARING' })).status).toBe(200);
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'READY' })).status).toBe(200);
+
+    // Repeated READY notification call must not duplicate
+    const { notifyOrderStatus } = await import('../src/services/notify.js');
+    await notifyOrderStatus(o.id, o.userId, o.orderNo, 'READY');
+
+    // Collect
+    expect((await col.post(`/api/canteens/${G.oxford.id}/collection/confirm`).send({ token: o.tokenCode })).status).toBe(200);
+
+    // Check notifications for this order
+    const notifsRes = await s.get('/api/notifications');
+    expect(notifsRes.status).toBe(200);
+    const notifsList = Array.isArray(notifsRes.body) ? notifsRes.body : notifsRes.body.items;
+    const orderNotifs = notifsList.filter((n: any) => String(n.kind).startsWith(`ORDER|${o.id}|`));
+    const kinds = orderNotifs.map((n: any) => n.kind);
+    expect(kinds).toContain(`ORDER|${o.id}|PREPARING`);
+    expect(kinds).toContain(`ORDER|${o.id}|READY`);
+    expect(kinds).toContain(`ORDER|${o.id}|COLLECTED`);
+    expect(kinds.filter((k: string) => k === `ORDER|${o.id}|READY`)).toHaveLength(1);
+    for (const n of orderNotifs) expect(n.isRead).toBe(false);
+
+    // Feedback after collection -> 201, and GET returns saved feedback
+    expect((await s.post(`/api/orders/${o.id}/feedback`).send({ rating: 5, comment: 'Great idli!' })).status).toBe(201);
+    const fbGet = await s.get(`/api/orders/${o.id}/feedback`);
+    expect(fbGet.status).toBe(200);
+    expect(fbGet.body.rating).toBe(5);
+    expect(fbGet.body.comment).toBe('Great idli!');
+  });
+});
