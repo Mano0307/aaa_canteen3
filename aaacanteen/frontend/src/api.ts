@@ -8,7 +8,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const res = await fetch(`${BASE}/api${path}${qs}`, {
     method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'), credentials: 'include',
     headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: opts.body !== undefined ? (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)) : undefined,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {

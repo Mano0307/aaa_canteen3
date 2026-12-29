@@ -25,7 +25,7 @@ export default function Feedback() {
     try {
       await api(`/orders/${id}/feedback`, {
         method: 'POST',
-        body: JSON.stringify({ rating, comment: comment.trim() || undefined }),
+        body: { rating, comment: comment.trim() || undefined },
       });
       setSaved({ rating, comment: comment.trim() });
     } catch (x) {

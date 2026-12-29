@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errMsg, rupees, when } from '../api';
 import { AppShell } from '../components/Layouts';
@@ -22,8 +22,24 @@ export default function TrackPage() {
   const [phone, setPhone] = useState('');
   const [order, setOrder] = useState<any>(null);
   const [fading, setFading] = useState(false);
+  const [fillPct, setFillPct] = useState(0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const current = order ? stepIndex(order.status) : -1;
+  const cancelled = order?.status === 'CANCELLED';
+
+  useEffect(() => {
+    if (!order || cancelled) {
+      setFillPct(0);
+      return;
+    }
+    setFillPct(0);
+    const id = requestAnimationFrame(() => {
+      setFillPct((current / (STEPS.length - 1)) * 100);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [order, cancelled, current]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -43,9 +59,6 @@ export default function TrackPage() {
     }
   };
 
-  const current = order ? stepIndex(order.status) : -1;
-  const cancelled = order?.status === 'CANCELLED';
-
   return (
     <AppShell title="Track order">
       <style>{`
@@ -57,11 +70,14 @@ export default function TrackPage() {
         .trk-steps li:last-child::before { display:none; }
         .trk-steps li .dot { position:absolute; left:0; top:0; width:24px; height:24px; border-radius:50%; background:#F4F6FC; display:grid; place-items:center; font-size:.75rem; transition:background .5s ease, transform .5s ease; }
         .trk-steps li.done { color:#252638; }
-        .trk-steps li.done .dot { background:#1d7a46; color:#fff; transform:scale(1.05); }
+        .trk-steps li.done.collected { color:#1d7a46; font-weight:700; }
+        .trk-steps li.done .dot { background:#1d7a46; color:#fff; animation:stepPop .45s ease both; }
         .trk-steps li.now { color:#263AA8; font-weight:700; }
         .trk-steps li.now .dot { background:#263AA8; color:#fff; animation:trkPulse 1.6s ease-in-out infinite; }
         .trk-steps li.done::before { background:#1d7a46; transition:background .6s ease; }
-        .trk-fill { position:absolute; left:11px; top:12px; width:2px; background:#1d7a46; transition:height .8s ease; }
+        .trk-fill { position:absolute; left:11px; top:12px; width:2px; background:#1d7a46; transition:height .8s ease; pointer-events:none; z-index:0; }
+        .trk-steps li .dot { z-index:1; }
+        @keyframes stepPop { 0% { transform:scale(.75); } 60% { transform:scale(1.18); } 100% { transform:scale(1.05); } }
         @keyframes trkPulse { 0%,100% { box-shadow:0 0 0 0 rgba(38,58,168,.35);} 50% { box-shadow:0 0 0 7px rgba(38,58,168,0);} }
         @keyframes trkIn { from { opacity:0; transform:translateY(12px);} to { opacity:1; transform:none;} }
         .trk-in { animation:trkIn .5s ease both; }
@@ -108,12 +124,18 @@ export default function TrackPage() {
                 <div className="error">This order was cancelled.</div>
               ) : (
                 <ol className="trk-steps">
-                  {STEPS.map((s, i) => (
-                    <li key={s.key} className={i < current ? 'done' : i === current ? 'now' : ''}>
-                      <span className="dot">{i < current ? '✓' : i + 1}</span>
-                      {s.label}
-                    </li>
-                  ))}
+                  <div className="trk-fill" style={{ height: `calc(${fillPct}% - ${fillPct > 0 ? 12 : 0}px)` }} aria-hidden="true" />
+                  {STEPS.map((s, i) => {
+                    const isDone = order.status === 'COLLECTED' ? i <= current : i < current;
+                    const isNow = order.status !== 'COLLECTED' && i === current;
+                    const cls = isDone ? (s.key === 'collected' ? 'done collected' : 'done') : isNow ? 'now' : '';
+                    return (
+                      <li key={s.key} className={cls}>
+                        <span className="dot">{isDone ? '✓' : i + 1}</span>
+                        {s.label}
+                      </li>
+                    );
+                  })}
                 </ol>
               )}
             </div>
