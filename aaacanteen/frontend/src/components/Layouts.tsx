@@ -11,8 +11,6 @@ import './dashboard.css';
 
 const LOGO = '/assets/college/aaacet-logo.png';
 const DEFAULT_ADDRESS = 'Kamarajar Educational Road, Amathur, Sivakasi – 626 005, Tamil Nadu.';
-
-/** Pages that also show the footer and the notification bell. */
 const HOME_PAGES = ['/home', '/counter', '/operations', '/admin', '/super'];
 
 type ShellCtxValue = { setTitle: (t: string) => void };
@@ -51,7 +49,6 @@ const NAV: Record<string, NavItem[]> = {
     { to: '/admin?tab=approvals', label: 'Approvals', icon: '✅' },
     { to: '/admin?tab=users', label: 'Users', icon: '👥' },
     { to: '/admin?tab=canteens', label: 'Canteens', icon: '🏫' },
-    { to: '/admin?tab=departments', label: 'Departments', icon: '🏢' },
     { to: '/admin?tab=inventory', label: 'Inventory', icon: '📦' },
     { to: '/admin?tab=snack-purchase', label: 'Snack Purchase', icon: '🍪' },
     { to: '/admin?tab=ingredient-purchase', label: 'Ingredient Purchase', icon: '🥕' },
@@ -72,7 +69,6 @@ const DEFAULTS: Record<string, Record<string, string>> = {
   '/admin': { tab: 'overview' },
 };
 
-/** Highlights one item: same path, and every parameter of the item must match the URL. */
 function isItemActive(to: string, pathname: string, search: string) {
   const [path, query] = to.split('?');
   if (path !== pathname) return false;
@@ -90,7 +86,6 @@ function isItemActive(to: string, pathname: string, search: string) {
   return true;
 }
 
-/** Sidebar items for the signed-in user's roles. */
 function navItemsFor(user: any): NavItem[] {
   if (!user) return [];
   const sets: string[] = [];
@@ -99,12 +94,9 @@ function navItemsFor(user: any): NavItem[] {
   if (hasRole(user, 'CANTEEN_OPERATIONS', 'KITCHEN', 'COLLECTION')) sets.push('operations');
   if (hasRole(user, 'COLLEGE_ADMIN')) sets.push('admin');
   if (hasRole(user, 'SUPER_ADMIN')) sets.push('super');
-  return sets
-    .flatMap((s) => NAV[s])
-    .filter((v, i, a) => a.findIndex((x) => x.to === v.to) === i);
+  return sets.flatMap((s) => NAV[s]).filter((v, i, a) => a.findIndex((x) => x.to === v.to) === i);
 }
 
-/** Title shown in the top bar when a page does not set its own. */
 function defaultTitle(pathname: string) {
   if (pathname.startsWith('/orders/')) return 'Order details';
   if (pathname === '/orders') return 'My orders';
@@ -116,7 +108,6 @@ function defaultTitle(pathname: string) {
   if (pathname === '/operations') return 'Canteen Operations';
   if (pathname === '/admin') return 'College admin';
   if (pathname === '/super') return 'Platform';
-  if (pathname === '/staff/pickup') return 'Pickup orders';
   return 'Dashboard';
 }
 
@@ -124,20 +115,12 @@ function useCollegeInfo() {
   const { user } = useAuth();
   const { collegeId } = useCollege();
   const [c, setC] = useState<any>(null);
-
   useEffect(() => {
-    if (user?.college) {
-      setC(user.college);
-      return;
-    }
+    if (user?.college) { setC(user.college); return; }
     const id = user?.collegeId ?? collegeId;
-    if (id) {
-      api(`/colleges/${id}`).then(setC).catch(() => setC(null));
-    } else {
-      setC(null);
-    }
+    if (id) api(`/colleges/${id}`).then(setC).catch(() => setC(null));
+    else setC(null);
   }, [collegeId, user]);
-
   return c;
 }
 
@@ -151,11 +134,9 @@ function HamburgerIcon() {
   );
 }
 
-/** Bell with a red count. It rings for about a second when the unread count goes up. */
 function BellButton({ unread }: { unread: number }) {
   const prev = useRef(unread);
   const [ringing, setRinging] = useState(false);
-
   useEffect(() => {
     if (unread > prev.current) {
       setRinging(true);
@@ -165,19 +146,16 @@ function BellButton({ unread }: { unread: number }) {
     }
     prev.current = unread;
   }, [unread]);
-
   return (
     <Link to="/notifications" className="bell-btn" aria-label={`Notifications, ${unread} unread`}>
       <span className={`bell-icon ${ringing ? 'is-ringing' : ''}`} aria-hidden="true">🔔</span>
-      {unread > 0 && (
-        <span key={unread} className="bell-count">{unread > 99 ? '99+' : unread}</span>
-      )}
+      {unread > 0 && <span key={unread} className="bell-count">{unread > 99 ? '99+' : unread}</span>}
     </Link>
   );
 }
 
-/** College logo, name and address, placed left of centre on every dashboard page. */
-function DashboardBanner({ college }: { college: any }) {
+/** Banner on every dashboard page: college logo, name and address on the left; dashboard link and logout on the right. */
+function DashboardBanner({ college, firstName, onLogout }: { college: any; firstName: string; onLogout: () => void }) {
   const info = resolveCollegeBranding(college);
   return (
     <div className="dash-banner">
@@ -187,12 +165,15 @@ function DashboardBanner({ college }: { college: any }) {
           <div className="dash-banner__name">{info.headerName}</div>
           <div className="dash-banner__addr">{college?.address || DEFAULT_ADDRESS}</div>
         </div>
+        <div className="dash-banner__actions">
+          <Link to="/home" className="dash-banner__link">{firstName}'s Dashboard</Link>
+          <button type="button" className="dash-banner__link dash-banner__link--btn" onClick={onLogout}>Logout</button>
+        </div>
       </div>
     </div>
   );
 }
 
-/** Header for visitors who are not signed in. */
 function PublicFrame({ children }: { children: ReactNode }) {
   const college = useCollegeInfo();
   return (
@@ -208,23 +189,13 @@ export function PublicLayout() {
   if (loc.pathname === '/') {
     return (
       <div className="public-shell public-shell--picker">
-        <main className="public-main">
-          <Outlet />
-        </main>
+        <main className="public-main"><Outlet /></main>
       </div>
     );
   }
-  return (
-    <PublicFrame>
-      <Outlet />
-    </PublicFrame>
-  );
+  return <PublicFrame><Outlet /></PublicFrame>;
 }
 
-/**
- * The dashboard frame: sidebar, banner, top bar and content.
- * Every signed-in page is rendered inside it, so the sidebar and header never change between pages.
- */
 function DashboardFrame({ title, children }: { title: string; children: ReactNode }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
@@ -240,7 +211,6 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
 
   useRevealAll(mainRef, Boolean(user));
 
-  // The sidebar stays open after a menu click. It closes only with ✕, the hamburger, the dark area, or Esc.
   const closeNav = useCallback(() => {
     if (!open || closingRef.current) return;
     closingRef.current = true;
@@ -252,16 +222,11 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
     }, 200 + items.length * 40);
   }, [open, items.length]);
 
-  const toggleNav = () => {
-    if (open) closeNav();
-    else setOpen(true);
-  };
+  const toggleNav = () => { if (open) closeNav(); else setOpen(true); };
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeNav();
-    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeNav(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, closeNav]);
@@ -277,6 +242,7 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
   };
 
   if (!user) return null;
+  const firstName = (user.fullName ?? '').split(' ')[0] || 'My';
 
   return (
     <div className={`app-shell ${open ? 'is-open' : ''} ${closing ? 'is-closing' : ''}`}>
@@ -284,7 +250,6 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
 
       <aside className="app-sidebar" aria-label="Main navigation" style={{ '--n': items.length + 1 } as any}>
         <button type="button" className="app-close" onClick={closeNav} aria-label="Close navigation menu">✕</button>
-
         <div className="app-brand">
           <div className="app-brand__name">AAACanteen</div>
           <img className="app-brand__logo" src={college?.logoUrl ? imgUrl(college.logoUrl) : LOGO} alt="" />
@@ -295,61 +260,38 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
             if (i.to === '/order-details') {
               return (
                 <button key={i.to} type="button" style={{ '--i': idx } as any} onClick={openLatestOrder}>
-                  <span aria-hidden>{i.icon}</span>
-                  {i.label}
+                  <span aria-hidden>{i.icon}</span>{i.label}
                 </button>
               );
             }
             const active = isItemActive(i.to, loc.pathname, loc.search);
             const cls = [active ? 'active' : '', i.sub ? 'sub' : ''].filter(Boolean).join(' ') || undefined;
             return (
-              <Link
-                key={i.to}
-                to={i.to}
-                className={cls}
-                aria-current={active ? 'page' : undefined}
-                style={{ '--i': idx } as any}
-              >
+              <Link key={i.to} to={i.to} className={cls} aria-current={active ? 'page' : undefined} style={{ '--i': idx } as any}>
                 <span aria-hidden>{i.icon}</span>
                 {i.label}
-                {i.to === '/notifications' && unread > 0 ? (
-                  <span className="badge bad" style={{ marginLeft: 'auto' }}>{unread}</span>
-                ) : null}
+                {i.to === '/notifications' && unread > 0 ? <span className="badge bad" style={{ marginLeft: 'auto' }}>{unread}</span> : null}
               </Link>
             );
           })}
-          <button
-            type="button"
-            style={{ '--i': items.length } as any}
-            onClick={async () => {
-              await logout();
-              nav('/');
-            }}
-          >
-            <span aria-hidden>↩</span>
-            Logout
+          <button type="button" style={{ '--i': items.length } as any} onClick={async () => { await logout(); nav('/'); }}>
+            <span aria-hidden>↩</span>Logout
           </button>
         </nav>
 
         <div className="app-spacer" />
         <div className="app-who">
-          <b>{user.fullName}</b>
-          <br />
+          <b>{user.fullName}</b><br />
           {user.roles.map((r: string) => roleLabel(r)).join(', ')}
         </div>
       </aside>
 
       <div className="app-content">
-        <DashboardBanner college={college} />
+        <DashboardBanner college={college} firstName={firstName} onLogout={async () => { await logout(); nav('/'); }} />
 
         <header className="app-topline">
-          <button
-            type="button"
-            className="app-menu-btn"
-            onClick={toggleNav}
-            aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={open}
-          >
+          <button type="button" className="app-menu-btn" onClick={toggleNav}
+            aria-label={open ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={open}>
             <HamburgerIcon />
           </button>
           <h2 className="topline__title">{title}</h2>
@@ -364,45 +306,30 @@ function DashboardFrame({ title, children }: { title: string; children: ReactNod
   );
 }
 
-/** Wraps every signed-in route. Visitors (for example a guest with a tracking link) get the public header. */
 export function DashboardLayout() {
   const { user, loading } = useAuth();
   const loc = useLocation();
   const [titles, setTitles] = useState<Record<string, string>>({});
   const pathname = loc.pathname;
-
   const setTitle = useCallback((t: string) => {
     setTitles((prev) => (prev[pathname] === t ? prev : { ...prev, [pathname]: t }));
   }, [pathname]);
   const ctx = useMemo(() => ({ setTitle }), [setTitle]);
 
   if (loading) return <div className="page"><div className="empty">Loading…</div></div>;
-  if (!user) {
-    return (
-      <PublicFrame>
-        <Outlet />
-      </PublicFrame>
-    );
-  }
+  if (!user) return <PublicFrame><Outlet /></PublicFrame>;
 
   const title = titles[pathname] ?? defaultTitle(pathname);
   return (
     <ShellCtx.Provider value={ctx}>
-      <DashboardFrame title={title}>
-        <Outlet />
-      </DashboardFrame>
+      <DashboardFrame title={title}><Outlet /></DashboardFrame>
     </ShellCtx.Provider>
   );
 }
 
-/**
- * Pages call AppShell with their title. Inside DashboardLayout it only sets the title and renders the page.
- */
 export function AppShell({ title, children }: { title: string; children: ReactNode }) {
   const ctx = useContext(ShellCtx);
-  useEffect(() => {
-    if (ctx) ctx.setTitle(title);
-  }, [ctx, title]);
+  useEffect(() => { if (ctx) ctx.setTitle(title); }, [ctx, title]);
   if (ctx) return <>{children}</>;
   return <StandaloneDashboard title={title}>{children}</StandaloneDashboard>;
 }

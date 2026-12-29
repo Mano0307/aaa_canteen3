@@ -3,7 +3,8 @@ import { DashboardLayout, PublicLayout, RequireRole } from './components/Layouts
 import Landing, { CanteensPage } from './pages/Landing';
 import { Login, Register } from './pages/Auth';
 import Menu from './pages/Menu';
-import { CartPage, Checkout, CustomerHome, MyOrders, OrderView, TrackPage } from './pages/Customer';
+import { CartPage, Checkout, CustomerHome, MyOrders, OrderView } from './pages/Customer';
+import TrackPage from './pages/TrackOrder';
 import Profile from './pages/Profile';
 import { NotificationsPage as Notifications } from './pages/NotificationsPage';
 import Counter from './pages/Counter';

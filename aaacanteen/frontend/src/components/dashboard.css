@@ -185,3 +185,8 @@
   .app-shell .app-nav > *,
   .bell-icon.is-ringing, .bell-count { animation: none !important; transition: none !important; }
 }
+.dash-banner__actions { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+.dash-banner__link { color: #fff; text-decoration: none; font-weight: 600; font-size: 0.95rem; background: none; border: 0; cursor: pointer; font-family: inherit; }
+.dash-banner__link:hover { text-decoration: underline; }
+.dash-banner__link--btn { padding: 0; }
+@media (max-width: 600px) { .dash-banner__actions { gap: 10px; flex-wrap: wrap; } }

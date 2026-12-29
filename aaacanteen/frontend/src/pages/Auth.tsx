@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+ import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errMsg } from '../api';
 import { homeFor, useAuth, useCollege } from '../state';
@@ -9,8 +9,8 @@ const VISITOR_TYPES = ['Visitor', 'Parent', 'Alumni', 'Guest faculty', 'Vendor',
 const ROLE_LABEL: Record<string, string> = { student: 'Student', faculty: 'Faculty', staff: 'Staff', guest: 'Guest' };
 const ACCOUNT_TYPE: Record<string, string> = { student: 'STUDENT', faculty: 'FACULTY', staff: 'STAFF' };
 const TABS: [string, string][] = [['student', 'Student'], ['faculty', 'Faculty'], ['staff', 'Staff']];
+const OPTION_STYLE = { color: '#14265C', background: '#FFFFFF' };
 
-/** Split layout: logo and caption on the left, the card centred on the right. */
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="auth-split">
@@ -24,10 +24,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
       <section className="auth-right">
         <div className="auth-card">
           <div className="auth-sheet">
-            <div className="auth-title">
-              <h1>{title}</h1>
-              <p>{subtitle}</p>
-            </div>
+            <div className="auth-title"><h1>{title}</h1><p>{subtitle}</p></div>
             {children}
           </div>
         </div>
@@ -54,7 +51,19 @@ function SelectField({ icon, label, children, ...rest }: { icon: string; label: 
   );
 }
 
-/** Guest login: phone number and password. Lands on the same dashboard as a student. */
+/** Loads the college's canteens. Tries the college route first, then the general canteen list. */
+async function loadCanteens(collegeId: string): Promise<any[]> {
+  try {
+    const a = await api<any[]>(`/colleges/${collegeId}/canteens`);
+    if (Array.isArray(a) && a.length) return a;
+  } catch { /* fall through */ }
+  try {
+    const b = await api<any[]>(`/canteens?collegeId=${collegeId}`);
+    if (Array.isArray(b)) return b;
+  } catch { /* ignore */ }
+  return [];
+}
+
 function GuestLoginForm() {
   const { refresh } = useAuth();
   const nav = useNavigate();
@@ -65,17 +74,12 @@ function GuestLoginForm() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setErr('');
-    setBusy(true);
+    setErr(''); setBusy(true);
     try {
       const me = await api<any>('/auth/guest-login', { body: { phone, password } });
       await refresh();
       nav(homeFor(me));
-    } catch (x) {
-      setErr(errMsg(x));
-    } finally {
-      setBusy(false);
-    }
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
 
   return (
@@ -106,16 +110,11 @@ export function Login() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setErr('');
-    setBusy(true);
+    setErr(''); setBusy(true);
     try {
       const me = await login(email, password);
       nav(homeFor(me));
-    } catch (x) {
-      setErr(errMsg(x));
-    } finally {
-      setBusy(false);
-    }
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
 
   return (
@@ -138,7 +137,6 @@ export function Register() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
 
-  // Student / Faculty / Staff tabs. ?role=guest opens the guest form instead.
   const initialRole = sp.get('role');
   const [role, setRole] = useState(initialRole && TABS.some(([k]) => k === initialRole) ? initialRole : 'student');
   const [guestMode, setGuestMode] = useState(initialRole === 'guest');
@@ -151,39 +149,24 @@ export function Register() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
 
-  // If the visitor opened this page directly, pick the college first.
   useEffect(() => {
     if (!collegeId) api('/colleges').then((l) => { if (l[0]) select(l[0].id, l[0].theme); }).catch(() => {});
   }, [collegeId, select]);
 
-  // Canteens of the college, for the Staff dropdown.
   useEffect(() => {
-    if (collegeId) api(`/colleges/${collegeId}/canteens`).then(setCanteens).catch(() => setCanteens([]));
+    if (collegeId) loadCanteens(collegeId).then(setCanteens);
   }, [collegeId]);
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setGuest = (k: keyof typeof g) => (e: { target: { value: string } }) => setG((p) => ({ ...p, [k]: e.target.value }));
-
-  const switchMode = (guest: boolean) => {
-    setErr('');
-    setGuestMode(guest);
-  };
+  const switchMode = (guest: boolean) => { setErr(''); setGuestMode(guest); };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (f.password !== f.confirmPassword) {
-      setErr('Passwords do not match');
-      return;
-    }
-    if (role === 'staff' && !staffCanteen) {
-      setErr('Select the canteen you work in');
-      return;
-    }
-    if (!collegeId) {
-      setErr('College is still loading. Please try again.');
-      return;
-    }
+    if (f.password !== f.confirmPassword) { setErr('Passwords do not match'); return; }
+    if (role === 'staff' && !staffCanteen) { setErr('Select the canteen you work in'); return; }
+    if (!collegeId) { setErr('College is still loading. Please try again.'); return; }
     setBusy(true);
     try {
       const r = await api('/auth/register', {
@@ -197,30 +180,17 @@ export function Register() {
           canteenId: role === 'staff' ? staffCanteen : undefined,
         },
       });
-      if (role === 'staff') {
-        setDone(r.message);
-        return;
-      }
+      if (role === 'staff') { setDone(r.message); return; }
       const me = await login(f.email, f.password);
       nav(homeFor(me));
-    } catch (x) {
-      setErr(errMsg(x));
-    } finally {
-      setBusy(false);
-    }
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
 
   const submitGuest = async (e: FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (g.password !== g.confirmPassword) {
-      setErr('Passwords do not match');
-      return;
-    }
-    if (!collegeId) {
-      setErr('College is still loading. Please try again.');
-      return;
-    }
+    if (g.password !== g.confirmPassword) { setErr('Passwords do not match'); return; }
+    if (!collegeId) { setErr('College is still loading. Please try again.'); return; }
     setBusy(true);
     try {
       await api('/auth/register', {
@@ -237,11 +207,7 @@ export function Register() {
       const me = await api<any>('/auth/guest-login', { body: { phone: g.phone, password: g.password } });
       await refresh();
       nav(homeFor(me));
-    } catch (x) {
-      setErr(errMsg(x));
-    } finally {
-      setBusy(false);
-    }
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
 
   if (done) {
@@ -255,7 +221,6 @@ export function Register() {
     );
   }
 
-  // Guest form: no role tabs, only the guest fields.
   if (guestMode) {
     return (
       <AuthShell key="guest" title="Guest registration" subtitle="Register with your phone number">
@@ -264,34 +229,25 @@ export function Register() {
           <Field icon="👤" label="Full name" required minLength={2} value={g.fullName} onChange={setGuest('fullName')} />
           <Field icon="📱" label="Phone number" type="tel" autoComplete="tel" required value={g.phone} onChange={setGuest('phone')} />
           <SelectField icon="🏷️" label="Visitor type" required value={g.visitorType} onChange={setGuest('visitorType')}>
-            <option value="" disabled>Select visitor type</option>
-            {VISITOR_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
+            <option value="" disabled style={OPTION_STYLE}>Select visitor type</option>
+            {VISITOR_TYPES.map((v) => <option key={v} value={v} style={OPTION_STYLE}>{v}</option>)}
           </SelectField>
           <Field icon="🔒" label="Create password" type="password" required minLength={8} autoComplete="new-password" value={g.password} onChange={setGuest('password')} />
           <Field icon="🔒" label="Confirm password" type="password" required autoComplete="new-password" value={g.confirmPassword} onChange={setGuest('confirmPassword')} />
           <button className="auth-btn" disabled={busy}>{busy ? 'Creating…' : 'Create Guest Account'}</button>
-          <button type="button" className="auth-back" onClick={() => switchMode(false)}>
-            ← Back to Student / Faculty / Staff
-          </button>
+          <button type="button" className="auth-back" onClick={() => switchMode(false)}>← Back to Student / Faculty / Staff</button>
           <p className="auth-foot">Already registered as a guest? <Link to="/login?role=guest">Login as Guest</Link></p>
         </form>
       </AuthShell>
     );
   }
 
-  // College form: Student / Faculty / Staff tabs, with a Continue as Guest option.
   return (
     <AuthShell key={role} title="Create account" subtitle={`Register as ${ROLE_LABEL[role] ?? 'Student'}`}>
       <div className="auth-tabs" role="tablist">
         {TABS.map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={role === k}
-            className={`auth-tab ${role === k ? 'on' : ''}`}
-            onClick={() => setRole(k)}
-          >
+          <button key={k} type="button" role="tab" aria-selected={role === k}
+            className={`auth-tab ${role === k ? 'on' : ''}`} onClick={() => setRole(k)}>
             {label}
           </button>
         ))}
@@ -304,8 +260,10 @@ export function Register() {
 
         {role === 'staff' && (
           <SelectField icon="🏫" label="Canteen" required value={staffCanteen} onChange={(e) => setStaffCanteen(e.target.value)}>
-            <option value="" disabled>Select canteen</option>
-            {canteens.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="" disabled style={OPTION_STYLE}>
+              {canteens.length ? 'Select canteen' : 'No canteens found for this college'}
+            </option>
+            {canteens.map((c) => <option key={c.id} value={c.id} style={OPTION_STYLE}>{c.name}</option>)}
           </SelectField>
         )}
 
@@ -317,10 +275,8 @@ export function Register() {
         )}
 
         <button className="auth-btn" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
-
         <div className="auth-or"><span>OR</span></div>
         <button type="button" className="auth-outline" onClick={() => switchMode(true)}>Continue as Guest</button>
-
         <p className="auth-foot">Already registered? <Link to={`/login?role=${role}`}>Log in</Link></p>
       </form>
     </AuthShell>
