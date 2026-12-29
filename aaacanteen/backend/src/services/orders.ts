@@ -2,9 +2,9 @@ import { and, eq, sql, inArray } from 'drizzle-orm';
 import { db, schema, type Tx } from '../db/index.js';
 import { bad, conflict, notFound } from '../lib/errors.js';
 import { newTokenCode, todayStr } from '../lib/util.js';
-import { notifyLowStock } from './stock.js';
+import { notifyLowStock, reserveOrderStock, releaseOrderStock } from './stock.js';
 
-const { foodItems, orders, orderItems, payments, collectionTokens, stationOrders, stockTransactions, canteens, dailyMenuItems, dailyMenus } = schema;
+const { foodItems, orders, orderItems, payments, collectionTokens, stationOrders, stockTransactions, canteens, dailyMenuItems, dailyMenus, orderStockReservations } = schema;
 
 export interface PlaceOrderInput {
   canteenId: string; items: { foodItemId: string; quantity: number }[];
@@ -61,6 +61,7 @@ export async function placeOrder(p: PlaceOrderInput) {
 
     await tx.insert(orderItems).values(rows.map((r) => ({ orderId: order.id, foodItemId: r.food.id, nameSnapshot: r.food.name,
       unitPrice: r.unit.toFixed(2), quantity: r.qty, lineTotal: r.line.toFixed(2) })));
+      await reserveOrderStock(tx, order.id);
     for (const r of rows) await tx.insert(stockTransactions).values({ canteenId: p.canteenId, foodItemId: r.food.id, type: 'RESERVED',
       quantity: String(r.qty), balanceAfter: String(r.after), referenceId: order.id, userId: p.userId ?? p.createdByStaffId ?? null });
     await tx.insert(payments).values({ orderId: order.id, method: p.paymentMethod, status: 'PENDING', amount: subtotal.toFixed(2), isDemo: p.paymentMethod === 'UPI' });
@@ -100,14 +101,47 @@ export async function cancelOrder(orderId: string, canteenId: string, userId: st
   return db.transaction(async (tx) => {
     const [o] = await tx.update(orders).set({ status: 'CANCELLED', cancelledAt: new Date() })
       .where(and(eq(orders.id, orderId), eq(orders.canteenId, canteenId), inArray(orders.status, ['PLACED', 'ACCEPTED']))).returning();
+
     if (!o) throw conflict('Order can no longer be cancelled', 'BAD_TRANSITION');
-    await tx.update(collectionTokens).set({ status: 'CANCELLED' }).where(and(eq(collectionTokens.orderId, orderId), eq(collectionTokens.status, 'ACTIVE')));
-    await tx.update(payments).set({ status: sql`case when ${payments.status} = 'PAID' then 'REFUNDED'::payment_status else 'FAILED'::payment_status end` as any }).where(eq(payments.orderId, orderId));
-    const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-    for (const it of items) {
-      const [f] = await tx.update(foodItems).set({ availableQty: sql`${foodItems.availableQty} + ${it.quantity}` }).where(eq(foodItems.id, it.foodItemId)).returning();
-      await tx.insert(stockTransactions).values({ canteenId, foodItemId: it.foodItemId, type: 'RELEASED', quantity: String(it.quantity), balanceAfter: String(f.availableQty), referenceId: orderId, userId });
+
+    await tx.update(collectionTokens).set({ status: 'CANCELLED' })
+      .where(and(eq(collectionTokens.orderId, orderId), eq(collectionTokens.status, 'ACTIVE')));
+
+    await tx.update(payments).set({
+      status: sql`case when ${payments.status} = 'PAID' then 'REFUNDED'::payment_status else 'FAILED'::payment_status end` as any
+    }).where(eq(payments.orderId, orderId));
+
+    const [reservation] = await tx
+      .select()
+      .from(orderStockReservations)
+      .where(eq(orderStockReservations.orderId, orderId));
+
+    if (reservation) {
+      await releaseOrderStock(tx, orderId);
+    } else {
+      // Fallback for older orders created before stock reservations existed.
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+
+      for (const it of items) {
+        const [f] = await tx.update(foodItems)
+          .set({ availableQty: sql`${foodItems.availableQty} + ${it.quantity}` })
+          .where(eq(foodItems.id, it.foodItemId))
+          .returning();
+
+        if (f) {
+          await tx.insert(stockTransactions).values({
+            canteenId,
+            foodItemId: it.foodItemId,
+            type: 'RELEASED',
+            quantity: String(it.quantity),
+            balanceAfter: String(f.availableQty),
+            referenceId: orderId,
+            userId,
+          });
+        }
+      }
     }
+
     return o;
   });
 }

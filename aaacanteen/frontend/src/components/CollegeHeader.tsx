@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { homeFor, roleLabel, useAuth, useCart } from '../state';
+import { getGuestSession, homeFor, roleLabel, useAuth, useCart } from '../state';
 import { CollegeBranding, resolveCollegeBranding } from './CollegeBranding';
 
 function headerBackgroundStyle() {
   return {
     backgroundColor: 'var(--navy)',
-    backgroundImage: 'none',
   };
 }
 
@@ -39,19 +38,6 @@ export function AAACETHeader({
   if (variant === 'dashboard') {
     return (
       <header className="college-header college-header--dashboard">
-        <div className="college-banner college-banner--compact" style={bgStyle}>
-          <div className="college-banner__inner">
-            <CollegeBranding college={college ?? user?.college} size="md" showAddress useHeaderName inverse />
-            <div className="college-banner__actions">
-              <Link to="/canteens" className="btn sm ghost">Public Menu</Link>
-              {user && (
-                <span className="college-banner__role">
-                  {user.roles.map((r) => roleLabel(r)).join(', ')}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
         <div className="topline">
           {onOpenSidebar && (
             <button
@@ -75,11 +61,14 @@ export function AAACETHeader({
     );
   }
 
+  const guest = !user ? getGuestSession() : null;
+  const homePath = guest ? (guest.canteenId ? `/guest/dashboard/${guest.canteenId}` : '/guest/dashboard') : '/';
+
   return (
     <header className="college-header college-header--public">
-      <div className="college-banner" style={bgStyle}>
+      <div className="college-banner" style={{ ...bgStyle, minHeight: 'clamp(80px, 4vw, 180px)' }}>
         <div className="college-banner__inner">
-          <Link to="/" className="college-banner__brand-link" aria-label={info.headerName}>
+          <Link to={homePath} className="college-banner__brand-link" aria-label={info.headerName}>
             <CollegeBranding college={college} size="lg" showAddress useHeaderName inverse />
           </Link>
           <div className="college-banner__actions">
@@ -105,20 +94,18 @@ export function AAACETHeader({
                 <Link to="/register" className="college-banner__link">Register</Link>
               </>
             )}
-            <Link to="/" className="btn sm ghost">Select College</Link>
           </div>
         </div>
       </div>
 
       <div className="navbar-wrap">
         <div className="navbar">
-          <Link to="/" className="logo" aria-label="AAACanteen home">
+          <Link to={homePath} className="logo" aria-label="AAACanteen home">
             AAA<em>Canteen</em>
           </Link>
 
           <nav className={`navlinks ${menuOpen ? 'is-open' : ''}`} id="public-nav-menu" aria-label="Main navigation">
-            <NavLink to="/" end>Home</NavLink>
-            <NavLink to="/canteens">Menu</NavLink>
+            <NavLink to={homePath} end>Home</NavLink>
             <NavLink to="/track">Track Order</NavLink>
             <NavLink to="/help">Help</NavLink>
             <NavLink to="/contact">Contact</NavLink>
@@ -127,9 +114,6 @@ export function AAACETHeader({
           <div className="navbar__right">
             <Link to="/cart" className="btn ghost sm cartlink" aria-label={`Cart, ${cart.count} items`}>
               Cart{cart.count > 0 && <span className="dot">{cart.count}</span>}
-            </Link>
-            <Link to={cart.canteenId ? `/c/${cart.canteenId}` : '/canteens'} className="btn red sm">
-              Order now
             </Link>
             <button
               type="button"

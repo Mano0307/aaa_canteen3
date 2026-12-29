@@ -12,6 +12,7 @@ import { confirmCollection, logAttempt, verifyToken, normaliseToken } from '../s
 import { emitToCanteen, emitToUser } from '../realtime.js';
 import { audit } from '../lib/audit.js';
 import { todayStr } from '../lib/util.js';
+import { commitOrderStock, releaseOrderStock } from '../services/stock.js';
 
 const { orders, orderItems, payments, collectionTokens, canteens, users, collectionLogs } = schema;
 export const ordersRouter = Router();
@@ -95,9 +96,25 @@ ordersRouter.post('/orders/:id/cancel', optionalAuth, async (req, res) => {
 ordersRouter.post('/orders/:id/demo-pay', optionalAuth, async (req, res) => {
   if (process.env.DEMO_PAYMENTS === 'false') throw forbidden('Demo payments are disabled', 'DEMO_DISABLED');
   const o = await viewerCanSee(req, req.params.id);
-  const upd = await db.update(payments).set({ status: 'PAID', paidAt: new Date(), gatewayRef: 'DEMO-' + crypto.randomBytes(4).toString('hex'), isDemo: true })
-    .where(and(eq(payments.orderId, o.id), eq(payments.method, 'UPI'), eq(payments.status, 'PENDING'))).returning();
+  await db.transaction(async (tx) => {
+  const upd = await tx.update(payments)
+    .set({
+      status: 'PAID',
+      paidAt: new Date(),
+      gatewayRef: 'DEMO-' + crypto.randomBytes(4).toString('hex'),
+      isDemo: true,
+    })
+    .where(and(
+      eq(payments.orderId, o.id),
+      eq(payments.method, 'UPI'),
+      eq(payments.status, 'PENDING'),
+    ))
+    .returning();
+
   if (!upd.length) throw conflict('No pending UPI payment on this order');
+
+  await commitOrderStock(tx, o.id);
+});
   emitToCanteen(o.canteenId, 'order:update', { orderId: o.id, payment: 'PAID' });
   res.json({ demo: true, order: await orderView(o.id, true) });
 });
@@ -112,8 +129,43 @@ ordersRouter.post('/payments/upi/webhook', express.raw({ type: '*/*', limit: '20
   const b = z.object({ orderNo: z.string(), gatewayRef: z.string(), status: z.enum(['PAID', 'FAILED']), amount: z.string() }).parse(JSON.parse(req.body.toString()));
   const [o] = await db.select().from(orders).where(eq(orders.orderNo, b.orderNo));
   if (!o || Number(o.total) !== Number(b.amount)) throw bad('Order/amount mismatch');
-  await db.update(payments).set({ status: b.status, gatewayRef: b.gatewayRef, isDemo: false, paidAt: b.status === 'PAID' ? new Date() : null })
-    .where(and(eq(payments.orderId, o.id), eq(payments.method, 'UPI'), eq(payments.status, 'PENDING')));
+  await db.transaction(async (tx) => {
+  const upd = await tx.update(payments)
+    .set({
+      status: b.status,
+      gatewayRef: b.gatewayRef,
+      isDemo: false,
+      paidAt: b.status === 'PAID' ? new Date() : null,
+    })
+    .where(and(
+      eq(payments.orderId, o.id),
+      eq(payments.method, 'UPI'),
+      eq(payments.status, 'PENDING'),
+    ))
+    .returning();
+
+  if (upd.length) {
+    if (b.status === 'PAID') {
+      await commitOrderStock(tx, o.id);
+    } else {
+      await releaseOrderStock(tx, o.id);
+    }
+    return;
+  }
+
+  // Accept duplicate webhook delivery only when the same status was already recorded.
+  const [existing] = await tx.select()
+    .from(payments)
+    .where(and(eq(payments.orderId, o.id), eq(payments.method, 'UPI')));
+
+  if (
+  !existing ||
+  existing.status !== b.status ||
+  existing.gatewayRef !== b.gatewayRef
+) {
+  throw conflict('Payment already recorded with different payment details', 'PAYMENT_FINAL');
+}
+});
   emitToCanteen(o.canteenId, 'order:update', { orderId: o.id, payment: b.status });
   res.json({ ok: true });
 });
@@ -124,7 +176,29 @@ ordersRouter.post('/canteens/:id/counter-orders', requireAuth, async (req, res) 
   const b = z.object({ items: itemsSchema, paymentMethod: z.enum(['CASH', 'UPI']), customerName: z.string().trim().max(80).optional(), customerPhone: phone.optional(), recordPaid: z.boolean().default(false), upiReference: z.string().max(60).optional() }).parse(req.body);
   const o = await placeOrder({ canteenId: c.id, items: b.items, paymentMethod: b.paymentMethod, type: 'WALKIN', createdByStaffId: req.user!.id,
     guest: { name: b.customerName || 'Walk-in', phone: b.customerPhone || '0000000000' } });
-  if (b.recordPaid) await db.update(payments).set({ status: 'PAID', paidAt: new Date(), recordedById: req.user!.id, isDemo: false, gatewayRef: b.upiReference }).where(eq(payments.orderId, o.id));
+  if (b.recordPaid) {
+  await db.transaction(async (tx) => {
+    const upd = await tx.update(payments)
+      .set({
+        status: 'PAID',
+        paidAt: new Date(),
+        recordedById: req.user!.id,
+        isDemo: false,
+        gatewayRef: b.upiReference,
+      })
+      .where(and(
+        eq(payments.orderId, o.id),
+        eq(payments.status, 'PENDING'),
+      ))
+      .returning();
+
+    if (!upd.length) {
+      throw conflict('Payment already recorded', 'PAYMENT_FINAL');
+    }
+
+    await commitOrderStock(tx, o.id);
+  });
+}
   emitToCanteen(c.id, 'order:new', { orderId: o.id, orderNo: o.orderNo });
   res.status(201).json(await orderView(o.id, true));
 });
@@ -134,9 +208,31 @@ ordersRouter.post('/orders/:id/payment', requireAuth, async (req, res) => {
   if (!o) throw notFound('Order not found');
   await canteenAccess(req.user!, o.canteenId, 'canBill');
   const b = z.object({ status: z.enum(['PAID', 'FAILED']), reference: z.string().max(60).optional() }).parse(req.body);
-  const upd = await db.update(payments).set({ status: b.status, paidAt: b.status === 'PAID' ? new Date() : null, recordedById: req.user!.id, isDemo: false, gatewayRef: b.reference })
-    .where(and(eq(payments.orderId, o.id), eq(payments.status, 'PENDING'))).returning();
-  if (!upd.length) throw conflict('Payment already recorded', 'PAYMENT_FINAL');
+  await db.transaction(async (tx) => {
+  const upd = await tx.update(payments)
+    .set({
+      status: b.status,
+      paidAt: b.status === 'PAID' ? new Date() : null,
+      recordedById: req.user!.id,
+      isDemo: false,
+      gatewayRef: b.reference,
+    })
+    .where(and(
+      eq(payments.orderId, o.id),
+      eq(payments.status, 'PENDING'),
+    ))
+    .returning();
+
+  if (!upd.length) {
+    throw conflict('Payment already recorded', 'PAYMENT_FINAL');
+  }
+
+  if (b.status === 'PAID') {
+    await commitOrderStock(tx, o.id);
+  } else {
+    await releaseOrderStock(tx, o.id);
+  }
+});
   await audit(req.user!.id, req.user!.collegeId, 'PAYMENT_RECORDED', 'order', o.id, { status: b.status });
   emitToCanteen(o.canteenId, 'order:update', { orderId: o.id, payment: b.status });
   res.json(await orderView(o.id, true));
