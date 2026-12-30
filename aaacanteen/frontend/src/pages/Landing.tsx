@@ -81,15 +81,6 @@ export default function Landing() {
 
   if (loading || user) return <Empty>Loading…</Empty>;
 
-  if (localStorage.getItem('aaac_guest_session_id')) {
-    return (
-      <>
-        <ActiveOrderBanner />
-        <CanteensPage />
-      </>
-    );
-  }
-
   return (
     <>
       <ActiveOrderBanner />

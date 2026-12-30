@@ -290,7 +290,7 @@ export function Register() {
 
         <button className="auth-btn" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
         <div className="auth-or"><span>OR</span></div>
-        <button type="button" className="auth-outline" onClick={() => { guestSessionId(); nav('/'); }}>Continue as Guest</button>
+        <button type="button" className="auth-outline" onClick={() => { guestSessionId(); nav('/canteens'); }}>Continue as Guest</button>
         <p className="auth-foot">Already registered? <Link to={`/login?role=${role}`}>Log in</Link></p>
       </form>
     </AuthShell>
