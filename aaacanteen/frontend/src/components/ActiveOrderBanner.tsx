@@ -7,19 +7,24 @@ export function ActiveOrderBanner() {
   const [active, setActive] = useState<ActiveOrderEntry | null>(() => readActive()[0] ?? null);
 
   useEffect(() => {
-    const entries = readActive();
-    if (!entries.length) {
-      setActive(null);
-      return;
-    }
-    const first = entries[0];
-    setActive(first);
-    api<any>(`/guest/track/${first.slug}`)
-      .then((o) => setActive({ ...first, status: o.status }))
-      .catch(() => {
-        dropActive(first.slug);
-        setActive(readActive()[0] ?? null);
-      });
+    const refresh = () => {
+      const entries = readActive();
+      if (!entries.length) {
+        setActive(null);
+        return;
+      }
+      const first = entries[0];
+      setActive(first);
+      api<any>(`/guest/track/${first.slug}`)
+        .then((o) => setActive({ ...first, status: o.statusLabel || o.status }))
+        .catch(() => {
+          dropActive(first.slug);
+          setActive(readActive()[0] ?? null);
+        });
+    };
+    refresh();
+    const t = setInterval(refresh, 5000);
+    return () => clearInterval(t);
   }, []);
 
   if (!active) return null;

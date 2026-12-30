@@ -27,6 +27,7 @@ export default function App() {
         <Route path="/cart" element={<CartPage />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/guest/checkout" element={<GuestCheckout />} />
+        <Route path="/track" element={<TrackPage />} />
         <Route path="/track/:slug" element={<GuestTrack />} />
         <Route path="/help" element={<HelpPage />} />
         <Route path="/contact" element={<ContactPage />} />
@@ -38,7 +39,6 @@ export default function App() {
 
       {/* Every signed-in page uses the dashboard frame */}
       <Route element={<DashboardLayout />}>
-        <Route path="/track" element={<TrackPage />} />
         <Route path="/orders/:id" element={<OrderView />} />
         <Route path="/home" element={<RequireRole roles={['STUDENT', 'TEACHER', 'GUEST']}><CustomerHome /></RequireRole>} />
         <Route path="/orders" element={<RequireRole roles={['STUDENT', 'TEACHER', 'GUEST']}><MyOrders /></RequireRole>} />

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, errMsg, rupees, when } from '../api';
 import { AppShell } from '../components/Layouts';
 
@@ -18,6 +18,7 @@ function stepIndex(status: string) {
 }
 
 export default function TrackPage() {
+  const nav = useNavigate();
   const [orderNo, setOrderNo] = useState('');
   const [phone, setPhone] = useState('');
   const [order, setOrder] = useState<any>(null);
@@ -46,7 +47,11 @@ export default function TrackPage() {
     setErr(''); setOrder(null); setBusy(true);
     try {
       const q = new URLSearchParams({ orderNo: orderNo.trim().toUpperCase(), phone: phone.trim() });
-      const data = await api<any>(`/orders/track?${q.toString()}`);
+      const data = await api<any>(`/guest/track?${q.toString()}`);
+      if (data?.trackingSlug) {
+        nav(`/track/${data.trackingSlug}`);
+        return;
+      }
       setFading(true);
       setTimeout(() => {
         setOrder(data);

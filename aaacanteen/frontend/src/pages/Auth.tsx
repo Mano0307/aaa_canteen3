@@ -11,6 +11,16 @@ const ACCOUNT_TYPE: Record<string, string> = { student: 'STUDENT', faculty: 'FAC
 const TABS: [string, string][] = [['student', 'Student'], ['faculty', 'Faculty'], ['staff', 'Staff']];
 const OPTION_STYLE = { color: '#14265C', background: '#FFFFFF' };
 
+/** Finds the college id. Uses the saved one if present, otherwise asks the server for the list. */
+async function resolveCollegeId(saved: string | null | undefined): Promise<{ id: string; theme?: any } | null> {
+  if (saved) return { id: saved };
+  try {
+    const list = await api<any[]>('/colleges');
+    if (Array.isArray(list) && list.length) return { id: list[0].id, theme: list[0].theme };
+  } catch { /* ignore */ }
+  return null;
+}
+
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="auth-split">
@@ -51,16 +61,12 @@ function SelectField({ icon, label, children, ...rest }: { icon: string; label: 
   );
 }
 
-/** Loads the college's canteens. Tries the college route first, then the general canteen list. */
+/** Loads the college's canteens for the Staff dropdown. */
 async function loadCanteens(collegeId: string): Promise<any[]> {
   try {
     const a = await api<any[]>(`/colleges/${collegeId}/canteens`);
     if (Array.isArray(a) && a.length) return a;
   } catch { /* fall through */ }
-  try {
-    const b = await api<any[]>(`/canteens?collegeId=${collegeId}`);
-    if (Array.isArray(b)) return b;
-  } catch { /* ignore */ }
   return [];
 }
 
@@ -145,17 +151,25 @@ export function Register() {
   const [g, setG] = useState({ fullName: '', phone: '', visitorType: '', password: '', confirmPassword: '' });
   const [staffCanteen, setStaffCanteen] = useState('');
   const [canteens, setCanteens] = useState<any[]>([]);
+  const [college, setCollege] = useState<string | null>(collegeId ?? null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
 
+  // Make sure the college id is known before the form can be submitted.
   useEffect(() => {
-    if (!collegeId) api('/colleges').then((l) => { if (l[0]) select(l[0].id, l[0].theme); }).catch(() => {});
+    let alive = true;
+    resolveCollegeId(collegeId).then((c) => {
+      if (!alive || !c) return;
+      setCollege(c.id);
+      if (!collegeId) select(c.id, c.theme);
+    });
+    return () => { alive = false; };
   }, [collegeId, select]);
 
   useEffect(() => {
-    if (collegeId) loadCanteens(collegeId).then(setCanteens);
-  }, [collegeId]);
+    if (college) loadCanteens(college).then(setCanteens);
+  }, [college]);
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setGuest = (k: keyof typeof g) => (e: { target: { value: string } }) => setG((p) => ({ ...p, [k]: e.target.value }));
@@ -166,7 +180,7 @@ export function Register() {
     setErr('');
     if (f.password !== f.confirmPassword) { setErr('Passwords do not match'); return; }
     if (role === 'staff' && !staffCanteen) { setErr('Select the canteen you work in'); return; }
-    if (!collegeId) { setErr('College is still loading. Please try again.'); return; }
+    if (!college) { setErr('College is still loading. Please try again.'); return; }
     setBusy(true);
     try {
       const r = await api('/auth/register', {
@@ -176,7 +190,7 @@ export function Register() {
           email: f.email,
           password: f.password,
           confirmPassword: f.confirmPassword,
-          collegeId,
+          collegeId: college,
           canteenId: role === 'staff' ? staffCanteen : undefined,
         },
       });
@@ -190,7 +204,7 @@ export function Register() {
     e.preventDefault();
     setErr('');
     if (g.password !== g.confirmPassword) { setErr('Passwords do not match'); return; }
-    if (!collegeId) { setErr('College is still loading. Please try again.'); return; }
+    if (!college) { setErr('College is still loading. Please try again.'); return; }
     setBusy(true);
     try {
       await api('/auth/register', {
@@ -201,7 +215,7 @@ export function Register() {
           visitorType: g.visitorType,
           password: g.password,
           confirmPassword: g.confirmPassword,
-          collegeId,
+          collegeId: college,
         },
       });
       const me = await api<any>('/auth/guest-login', { body: { phone: g.phone, password: g.password } });

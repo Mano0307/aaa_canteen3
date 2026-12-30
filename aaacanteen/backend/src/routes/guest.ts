@@ -2,10 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
-import { bad, notFound } from '../lib/errors.js';
+import { bad, conflict, forbidden, notFound } from '../lib/errors.js';
 import { placeOrder } from '../services/orders.js';
+import { commitOrderStock } from '../services/stock.js';
 import { emitToCanteen } from '../realtime.js';
 
 const { orders, orderItems, payments, collectionTokens, canteens } = schema;
@@ -24,6 +25,17 @@ function isExpired(placedAt: Date | string) {
   return Date.now() - new Date(placedAt).getTime() > TWENTY_FOUR_HOURS_MS;
 }
 
+const GUEST_STEPS = ['Pending Payment', 'Preparing', 'Ready for Pickup', 'Completed'];
+
+function guestStatusMeta(status: string, payment?: any) {
+  if (status === 'CANCELLED') return { statusLabel: 'Cancelled', step: 0 };
+  if (status === 'COLLECTED') return { statusLabel: 'Completed', step: 3 };
+  if (status === 'READY') return { statusLabel: 'Ready for Pickup', step: 2 };
+  if (status === 'PREPARING' || status === 'ACCEPTED') return { statusLabel: 'Preparing', step: 1 };
+  if (payment?.method === 'UPI' && payment?.status === 'PENDING') return { statusLabel: 'Pending Payment', step: 0 };
+  return { statusLabel: 'Pending Payment', step: 0 };
+}
+
 async function guestOrderView(orderId: string) {
   const [o] = await db
     .select({ o: orders, canteenName: canteens.name })
@@ -34,9 +46,13 @@ async function guestOrderView(orderId: string) {
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const [payment] = await db.select().from(payments).where(eq(payments.orderId, orderId));
   const [tok] = await db.select().from(collectionTokens).where(eq(collectionTokens.orderId, orderId));
+  const { statusLabel, step } = guestStatusMeta(o.o.status, payment);
   const view: any = {
     ...o.o,
     canteenName: o.canteenName,
+    statusLabel,
+    step,
+    steps: GUEST_STEPS,
     items,
     payment: payment && { ...payment, label: payment.isDemo ? 'DEMO payment (not a real transaction)' : undefined },
     tokenStatus: tok?.status,
@@ -44,6 +60,9 @@ async function guestOrderView(orderId: string) {
   if (tok) {
     view.tokenCode = tok.tokenCode;
     view.qr = await QRCode.toDataURL(`AAAC:${tok.tokenCode}`, { margin: 1, width: 240 });
+  }
+  if (payment?.method === 'UPI' && payment?.status === 'PENDING') {
+    view.upiQr = await QRCode.toDataURL(`upi://pay?pa=aaacanteen@upi&pn=AAACanteen&am=${o.o.total}&tn=${o.o.orderNo}`, { margin: 1, width: 220 });
   }
   return view;
 }
@@ -108,4 +127,29 @@ guestRouter.get('/guest/track/:slug', async (req, res) => {
     throw notFound('No matching order');
   }
   res.json(await guestOrderView(o.id));
+});
+
+guestRouter.post('/guest/track/:slug/demo-pay', async (req, res) => {
+  if (process.env.DEMO_PAYMENTS === 'false') throw forbidden('Demo payments are disabled', 'DEMO_DISABLED');
+  const [o] = await db.select().from(orders).where(eq(orders.trackingSlug, req.params.slug));
+  if (!o || isExpired(o.placedAt)) throw notFound('No matching order');
+  await db.transaction(async (tx) => {
+    const upd = await tx.update(payments)
+      .set({
+        status: 'PAID',
+        paidAt: new Date(),
+        gatewayRef: 'DEMO-' + crypto.randomBytes(4).toString('hex'),
+        isDemo: true,
+      })
+      .where(and(
+        eq(payments.orderId, o.id),
+        eq(payments.method, 'UPI'),
+        eq(payments.status, 'PENDING'),
+      ))
+      .returning();
+    if (!upd.length) throw conflict('No pending UPI payment on this order');
+    await commitOrderStock(tx, o.id);
+  });
+  emitToCanteen(o.canteenId, 'order:update', { orderId: o.id, payment: 'PAID' });
+  res.json({ demo: true, order: await guestOrderView(o.id) });
 });
