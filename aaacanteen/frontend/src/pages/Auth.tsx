@@ -1,6 +1,7 @@
  import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errMsg } from '../api';
+import { guestSessionId } from '../lib/guestSession';
 import { homeFor, useAuth, useCollege } from '../state';
 import './auth.css';
 
@@ -131,7 +132,6 @@ export function Login() {
         <Field icon="🔒" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <button className="auth-btn" disabled={busy}>{busy ? 'Signing in…' : 'Log in'}</button>
         <p className="auth-foot">New here? <Link to={`/register?role=${role}`}>Create an account</Link></p>
-        <p className="auth-foot">Visiting the canteen? <Link to="/login?role=guest">Login as Guest</Link></p>
       </form>
     </AuthShell>
   );
@@ -290,7 +290,7 @@ export function Register() {
 
         <button className="auth-btn" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
         <div className="auth-or"><span>OR</span></div>
-        <button type="button" className="auth-outline" onClick={() => switchMode(true)}>Continue as Guest</button>
+        <button type="button" className="auth-outline" onClick={() => { guestSessionId(); nav('/'); }}>Continue as Guest</button>
         <p className="auth-foot">Already registered? <Link to={`/login?role=${role}`}>Log in</Link></p>
       </form>
     </AuthShell>

@@ -1,4 +1,5 @@
   import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './state';
 import { DashboardLayout, PublicLayout, RequireRole } from './components/Layouts';
 import Landing, { CanteensPage } from './pages/Landing';
 import { Login, Register } from './pages/Auth';
@@ -16,6 +17,11 @@ import { CanteenOperations, Collection, Kitchen } from './pages/Kitchen';
 import Admin, { Super } from './pages/Admin';
 import { ContactPage, HelpPage } from './pages/Support';
 
+function CheckoutRoute() {
+  const { user } = useAuth();
+  return user ? <Checkout /> : <GuestCheckout />;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -25,7 +31,7 @@ export default function App() {
         <Route path="/canteens" element={<CanteensPage />} />
         <Route path="/c/:canteenId" element={<Menu />} />
         <Route path="/cart" element={<CartPage />} />
-        <Route path="/checkout" element={<Checkout />} />
+        <Route path="/checkout" element={<CheckoutRoute />} />
         <Route path="/guest/checkout" element={<GuestCheckout />} />
         <Route path="/track" element={<TrackPage />} />
         <Route path="/track/:slug" element={<GuestTrack />} />
