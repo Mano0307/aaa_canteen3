@@ -1,4 +1,4 @@
-import 'dotenv/config';
+ import 'dotenv/config';
 import argon2 from 'argon2';
 import { eq, sql } from 'drizzle-orm';
 import { db, pool, schema } from './db/index.js';
@@ -8,7 +8,16 @@ import { todayStr } from './lib/util.js';
 const S = schema;
 export const DEMO_PASSWORD = process.env.SEED_PASSWORD || 'Demo@1234';
 
-const ROLE_NAMES: Record<string, string> = { SUPER_ADMIN: 'Super Admin', COLLEGE_ADMIN: 'College Admin', STUDENT: 'Student', TEACHER: 'Faculty', GUEST: 'Guest', FOOD_COUNTER: 'Food Counter Staff / Cashier', CANTEEN_OPERATIONS: 'Canteen Operations Staff', KITCHEN: 'Kitchen Staff', COLLECTION: 'Collection Staff' };
+// Only the roles in use. CANTEEN_OPERATIONS and COLLECTION are no longer created.
+const ROLE_NAMES: Record<string, string> = {
+  SUPER_ADMIN: 'Super Admin',
+  COLLEGE_ADMIN: 'College Admin',
+  STUDENT: 'Student',
+  TEACHER: 'Faculty',
+  GUEST: 'Guest',
+  FOOD_COUNTER: 'Food Counter Staff (Counter & Collection)',
+  KITCHEN: 'Kitchen Staff',
+};
 
 const OXFORD: [string, number, string, string, boolean?][] = [
   ['Plain Dosa', 30, 'South Indian', 'Crisp golden dosa with sambar and chutneys'], ['Masala Dosa', 40, 'South Indian', 'Crisp dosa filled with spiced potato masala'],
@@ -26,6 +35,15 @@ const CAMBRIDGE: [string, number, string, string][] = [
   ['Buttermilk', 15, 'Beverages', 'Spiced buttermilk'], ['Fresh Juice', 30, 'Beverages', 'Seasonal fruit juice, freshly pressed'],
 ];
 
+const FOOD_IMAGES: Record<string, string> = {
+  'Plain Dosa': '/assets/food/plain-dosa.webp', 'Masala Dosa': '/assets/food/masala-dosa.webp',
+  'Onion Dosa': '/assets/food/onion-dosa.webp', 'Chapati': '/assets/food/chapati.webp',
+  'Poori': '/assets/food/poori.webp', 'Pongal': '/assets/food/pongal.webp',
+  'Idli': '/assets/food/idli.webp', 'Vada': '/assets/food/vada.webp',
+  'Tea': '/assets/food/tea.webp', 'Coffee': '/assets/food/coffee.webp',
+  'Fresh Juice': '/assets/food/fresh-juice.webp', 'Snacks': '/assets/food/snacks.webp',
+};
+
 export async function resetDatabase() {
   const t = await db.execute(sql`select tablename from pg_tables where schemaname='public' and tablename not like '\\_\\_%' and tablename not like 'drizzle%'`);
   const names = (t.rows as any[]).map((r) => `"${r.tablename}"`).join(',');
@@ -34,7 +52,9 @@ export async function resetDatabase() {
 
 export async function runSeed() {
   const hash = await argon2.hash(DEMO_PASSWORD);
-  for (const [code, name] of Object.entries(ROLE_NAMES)) await db.insert(S.roles).values({ code: code as any, name }).onConflictDoUpdate({ target: S.roles.code, set: { name } });
+  for (const [code, name] of Object.entries(ROLE_NAMES)) {
+    await db.insert(S.roles).values({ code: code as any, name }).onConflictDoUpdate({ target: S.roles.code, set: { name } });
+  }
   const role = async (c: string) => (await db.select().from(S.roles).where(eq(S.roles.code, c as any)))[0].id;
 
   const mkUser = async (v: Partial<typeof S.users.$inferInsert> & { email: string; fullName: string }, rc: string, perms?: Partial<typeof S.staffCanteenPermissions.$inferInsert>) => {
@@ -50,9 +70,7 @@ export async function runSeed() {
   let [college] = await db.select().from(S.colleges).where(eq(S.colleges.code, 'AAACET'));
   if (college) return { college, already: true };
   [college] = await db.insert(S.colleges).values({
-    name: 'AAA College of Engineering and Technology',
-    code: 'AAACET',
-    emailDomain: 'aaacet.ac.in',
+    name: 'AAA College of Engineering and Technology', code: 'AAACET', emailDomain: 'aaacet.ac.in',
     logoUrl: '/assets/college/aaacet-logo.png',
     address: 'Kamarajar Educational Road, Amathur, Sivakasi – 626 005, Tamil Nadu.',
   }).returning();
@@ -68,30 +86,18 @@ export async function runSeed() {
   ]).returning();
 
   const admin = await mkUser({ email: 'admin@aaacet.ac.in', fullName: 'College Admin', collegeId: college.id, employeeId: 'ADM001', designation: 'Administrator' }, 'COLLEGE_ADMIN');
+
+  // Food counter staff also handle collection (token verification and handover).
   const counterPerms = { canBill: true, canManageMenu: true, canManageStock: true, canCollect: true, canKitchen: false };
+  // Kitchen staff only track food preparation.
+  const kitchenPerms = { canKitchen: true, canBill: false, canManageMenu: false, canManageStock: false, canCollect: false };
+
   for (const [c, k] of [[oxford, 'oxford'], [cambridge, 'cambridge']] as const) {
     await mkUser({ email: `counter.${k}@aaacet.ac.in`, fullName: `${k} Counter`, collegeId: college.id, assignedCanteenId: c.id, employeeId: `FC-${k}`, designation: 'Cashier' }, 'FOOD_COUNTER', counterPerms);
-    await mkUser({ email: `ops.${k}@aaacet.ac.in`, fullName: `${k} Operations`, collegeId: college.id, assignedCanteenId: c.id }, 'CANTEEN_OPERATIONS', { canKitchen: true, canCollect: true, canBill: false, canManageMenu: false, canManageStock: false });
-    await mkUser({ email: `kitchen.${k}@aaacet.ac.in`, fullName: `${k} Kitchen`, collegeId: college.id, assignedCanteenId: c.id, employeeId: `KT-${k}`, designation: 'Cook' }, 'KITCHEN', { canKitchen: true, canBill: false, canManageMenu: false, canManageStock: false, canCollect: false });
-    await mkUser({ email: `collect.${k}@aaacet.ac.in`, fullName: `${k} Collection`, collegeId: college.id, assignedCanteenId: c.id, employeeId: `CL-${k}`, designation: 'Collection' }, 'COLLECTION', { canCollect: true, canBill: false, canManageMenu: false, canManageStock: false, canKitchen: false });
+    await mkUser({ email: `kitchen.${k}@aaacet.ac.in`, fullName: `${k} Kitchen`, collegeId: college.id, assignedCanteenId: c.id, employeeId: `KT-${k}`, designation: 'Cook' }, 'KITCHEN', kitchenPerms);
   }
   await mkUser({ email: 'student@aaacet.ac.in', fullName: 'Demo Student', collegeId: college.id, departmentId: dRows[0].id, registerNo: '21CSE001', yearOfStudy: 3, phone: '9876543210' }, 'STUDENT');
   await mkUser({ email: 'teacher@aaacet.ac.in', fullName: 'Demo Faculty', collegeId: college.id, departmentId: dRows[0].id, designation: 'Assistant Professor', phone: '9876543211', emailVerifiedAt: new Date() }, 'TEACHER');
-
-const FOOD_IMAGES: Record<string, string> = {
-  'Plain Dosa': '/assets/food/plain-dosa.webp',
-  'Masala Dosa': '/assets/food/masala-dosa.webp',
-  'Onion Dosa': '/assets/food/onion-dosa.webp',
-  'Chapati': '/assets/food/chapati.webp',
-  'Poori': '/assets/food/poori.webp',
-  'Pongal': '/assets/food/pongal.webp',
-  'Idli': '/assets/food/idli.webp',
-  'Vada': '/assets/food/vada.webp',
-  'Tea': '/assets/food/tea.webp',
-  'Coffee': '/assets/food/coffee.webp',
-  'Fresh Juice': '/assets/food/fresh-juice.webp',
-  'Snacks': '/assets/food/snacks.webp',
-};
 
   const stockFor = async (canteenId: string, rows: [string, number, string, string][]) => {
     for (const [name, price, c, description] of rows) {
@@ -99,7 +105,8 @@ const FOOD_IMAGES: Record<string, string> = {
       await db.transaction((tx) => recordStockEntry(tx, { canteenId, foodItemId: f.id, stockDate: todayStr(), received: 50, used: 0, wastage: 0, remarks: 'Seed opening stock', userId: admin.id }));
     }
   };
-  await stockFor(oxford.id, OXFORD as any); await stockFor(cambridge.id, CAMBRIDGE);
+  await stockFor(oxford.id, OXFORD as any);
+  await stockFor(cambridge.id, CAMBRIDGE);
   return { college, oxford, cambridge, already: false };
 }
 

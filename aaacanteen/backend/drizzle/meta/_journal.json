@@ -57,6 +57,13 @@
       "when": 1798563242562,
       "tag": "0007_guest_tracking_slug",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798623994696,
+      "tag": "0008_notification_role",
+      "breakpoints": true
     }
   ]
 }

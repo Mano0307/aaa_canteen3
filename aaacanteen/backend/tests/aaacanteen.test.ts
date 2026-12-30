@@ -63,14 +63,13 @@ describe('registration, approval and authentication', () => {
   });
   it('only an admin can create Canteen Operations Staff or Food Counter Staff; permissions and canteen isolation are enforced', async () => {
     const st = await login('student@aaacet.ac.in');
-    expect((await st.post('/api/admin/users').send({ fullName: 'Hack Ops', email: 'hack@aaacet.ac.in', password: 'Passw0rd!', role: 'CANTEEN_OPERATIONS', canteenId: G.oxford.id })).status).toBe(403);
+    expect((await st.post('/api/admin/users').send({ fullName: 'Hack Kitchen', email: 'hack@aaacet.ac.in', password: 'Passw0rd!', role: 'KITCHEN', canteenId: G.oxford.id })).status).toBe(403);
     const adm = await login('admin@aaacet.ac.in');
-    const opsCreate = await adm.post('/api/admin/users').send({ fullName: 'New Ops', email: 'new.ops@aaacet.ac.in', phone: '9222222224', password: 'Passw0rd!', role: 'CANTEEN_OPERATIONS', canteenId: G.oxford.id });
-    expect(opsCreate.status).toBe(201); expect(opsCreate.body.roles).toEqual(['CANTEEN_OPERATIONS']);
-    const ops = await login('new.ops@aaacet.ac.in', 'Passw0rd!');
-    const me = await ops.get('/api/auth/me'); expect(me.body.roles).toEqual(['CANTEEN_OPERATIONS']);
+    const opsCreate = await adm.post('/api/admin/users').send({ fullName: 'New Kitchen', email: 'new.kitchen@aaacet.ac.in', phone: '9222222224', password: 'Passw0rd!', role: 'KITCHEN', canteenId: G.oxford.id });
+    expect(opsCreate.status).toBe(201); expect(opsCreate.body.roles).toEqual(['KITCHEN']);
+    const ops = await login('new.kitchen@aaacet.ac.in', 'Passw0rd!');
+    const me = await ops.get('/api/auth/me'); expect(me.body.roles).toEqual(['KITCHEN']);
     expect((await ops.get(`/api/canteens/${G.oxford.id}/orders`)).status).toBe(200);
-    expect((await ops.get(`/api/canteens/${G.oxford.id}/collection/ready`)).status).toBe(200);
     expect((await ops.get(`/api/canteens/${G.cambridge.id}/orders`)).status).toBe(403);
     const staffCreate = await adm.post('/api/admin/users').send({ fullName: 'New Cashier', email: 'new.cashier@aaacet.ac.in', phone: '9222222223', password: 'Passw0rd!', role: 'FOOD_COUNTER', canteenId: G.oxford.id });
     expect(staffCreate.status).toBe(201); expect(staffCreate.body.roles).toEqual(['FOOD_COUNTER']);

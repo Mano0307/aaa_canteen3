@@ -26,23 +26,22 @@ const NAV: Record<string, NavItem[]> = {
     { to: '/profile', label: 'Profile', icon: '👤' },
     { to: '/track', label: 'Track Order', icon: '🔎' },
   ],
+  // Food counter: Active orders (merged with Ready for Collection), Verify Token, Finished today, Collection History, New bill, Menu, Stock.
   counter: [
-    { to: '/staff/pickup', label: 'Pickup Queue', icon: '📦' },
     { to: '/counter?tab=orders&show=active', label: 'Active orders', icon: '⏳' },
+    { to: '/operations?section=verify', label: 'Verify Token', icon: '🔎' },
     { to: '/counter?tab=orders&show=done', label: 'Finished today', icon: '✅' },
+    { to: '/operations?section=history', label: 'Collection History', icon: '📜' },
     { to: '/counter?tab=bill', label: 'New bill', icon: '💳' },
     { to: '/counter?tab=menu', label: 'Menu', icon: '🍽️' },
     { to: '/counter?tab=stock', label: 'Stock', icon: '📦' },
   ],
-  operations: [
-    { to: '/operations?section=overview', label: 'Overview', icon: '📊' },
+  // Kitchen: Overview + food tracking stages only.
+  kitchen: [
+    { to: '/operations', label: 'Overview', icon: '📊' },
     { to: '/operations?section=kitchen&status=confirmed', label: 'Kitchen: Confirmed', icon: '🟦', sub: true },
     { to: '/operations?section=kitchen&status=preparing', label: 'Kitchen: Preparing', icon: '🔥', sub: true },
     { to: '/operations?section=kitchen&status=ready', label: 'Kitchen: Ready', icon: '✅', sub: true },
-    { to: '/operations?section=ready', label: 'Ready for Collection', icon: '🛎️' },
-    { to: '/operations?section=verify', label: 'Verify Token', icon: '🔎' },
-    { to: '/operations?section=history', label: 'Collection History', icon: '📜' },
-    { to: '/profile', label: 'Profile', icon: '👤' },
   ],
   admin: [
     { to: '/admin?tab=overview', label: 'Overview', icon: '📊' },
@@ -86,12 +85,13 @@ function isItemActive(to: string, pathname: string, search: string) {
   return true;
 }
 
+// Food counter staff get the counter menu; kitchen staff get only the kitchen menu.
 function navItemsFor(user: any): NavItem[] {
   if (!user) return [];
   const sets: string[] = [];
   if (hasRole(user, 'STUDENT', 'TEACHER', 'GUEST')) sets.push('customer');
   if (hasRole(user, 'FOOD_COUNTER')) sets.push('counter');
-  if (hasRole(user, 'CANTEEN_OPERATIONS', 'KITCHEN', 'COLLECTION')) sets.push('operations');
+  if (hasRole(user, 'KITCHEN')) sets.push('kitchen');
   if (hasRole(user, 'COLLEGE_ADMIN')) sets.push('admin');
   if (hasRole(user, 'SUPER_ADMIN')) sets.push('super');
   return sets.flatMap((s) => NAV[s]).filter((v, i, a) => a.findIndex((x) => x.to === v.to) === i);
@@ -154,7 +154,6 @@ function BellButton({ unread }: { unread: number }) {
   );
 }
 
-/** Banner on every dashboard page: college logo, name and address on the left; dashboard link and logout on the right. */
 function DashboardBanner({ college, firstName, onLogout }: { college: any; firstName: string; onLogout: () => void }) {
   const info = resolveCollegeBranding(college);
   return (

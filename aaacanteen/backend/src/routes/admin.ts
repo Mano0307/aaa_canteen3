@@ -89,6 +89,7 @@ adminRouter.post('/users', async (req, res) => {
       approvedById: req.user!.id, approvedAt: new Date(),
     }).returning();
     const [r] = await tx.select().from(roles).where(eq(roles.code, b.role));
+    if (!r) throw bad('Role not allowed');
     await tx.insert(userRoles).values({ userId: u.id, roleId: r.id, grantedById: req.user!.id });
     if (operational) {
       const merged = Object.assign({}, PERM_DEFAULTS[b.role], b.permissions ?? {});

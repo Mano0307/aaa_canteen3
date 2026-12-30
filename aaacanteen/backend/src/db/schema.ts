@@ -330,14 +330,20 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
 });
 
 // ───────── MISC ─────────
+// userId = a customer or staff account. role = a staff role (e.g. KITCHEN, FOOD_COUNTER) for
+// shared notices. canteenId scopes the notice to one canteen. Customer notices leave role empty.
 export const notifications = pgTable('notifications', {
   id: id(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
   canteenId: uuid('canteen_id').references(() => canteens.id, { onDelete: 'cascade' }),
+  role: roleCode('role'),
   title: text('title').notNull(), body: text('body').notNull(),
   kind: text('kind').default('INFO').notNull(), isRead: boolean('is_read').default(false).notNull(),
   createdAt: createdAt(),
-}, (t) => [index('notif_user_read').on(t.userId, t.isRead)]);
+}, (t) => [
+  index('notif_user_read').on(t.userId, t.isRead),
+  index('notif_canteen_role').on(t.canteenId, t.role),
+]);
 
 export const feedback = pgTable('feedback', {
   id: id(),

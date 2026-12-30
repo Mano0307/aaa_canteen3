@@ -94,7 +94,7 @@ describe('atomic stock reservation (no overselling)', () => {
     const o = (await request(app).post('/api/orders').send(body(G.oxford.id, [{ foodItemId: f.id, quantity: 3 }]))).body; expect(await qty(f.id)).toBe(7);
     const c = await request(app).post(`/api/orders/${o.id}/cancel`).query({ phone: guest.phone }); expect(c.status).toBe(200); expect(c.body.status).toBe('CANCELLED'); expect(await qty(f.id)).toBe(10);
     expect((await request(app).post(`/api/orders/${o.id}/cancel`).query({ phone: guest.phone })).status).toBeGreaterThanOrEqual(400); expect(await qty(f.id)).toBe(10); // no double restore
-    const k = await login('collect.oxford@aaacet.ac.in'); const v = await k.post(`/api/canteens/${G.oxford.id}/collection/verify`).send({ token: o.tokenCode }); expect(v.body.result).toBe('INVALID_TOKEN');
+    const k = await login('counter.oxford@aaacet.ac.in'); const v = await k.post(`/api/canteens/${G.oxford.id}/collection/verify`).send({ token: o.tokenCode }); expect(v.body.result).toBe('INVALID_TOKEN');
   });
   it('prices come from the server, not the client', async () => {
     const f = await food(G.oxford.id, 'Chapati'); await setQty(f.id, 10);
@@ -105,7 +105,7 @@ describe('atomic stock reservation (no overselling)', () => {
 
 describe('order lifecycle, token verification and one-time collection', () => {
   let order: any; let item: any;
-  const kitchen = () => login('kitchen.oxford@aaacet.ac.in'); const counter = () => login('counter.oxford@aaacet.ac.in'); const collector = () => login('collect.oxford@aaacet.ac.in');
+  const kitchen = () => login('kitchen.oxford@aaacet.ac.in'); const counter = () => login('counter.oxford@aaacet.ac.in'); const collector = () => login('counter.oxford@aaacet.ac.in');
   it('guest places an order and gets order no, token, QR, PENDING payment', async () => {
     item = await food(G.oxford.id, 'Plain Dosa'); await setQty(item.id, 50);
     const r = await request(app).post('/api/orders').send(body(G.oxford.id, [{ foodItemId: item.id, quantity: 2 }]));
@@ -148,7 +148,7 @@ describe('order lifecycle, token verification and one-time collection', () => {
     const logs = await db.select().from(schema.collectionLogs).where(eq(schema.collectionLogs.result, 'UNAUTHORISED')); expect(logs.length).toBeGreaterThanOrEqual(2);
   });
   it('wrong canteen staff cannot collect another canteen\'s token; invalid token is reported', async () => {
-    const cam = await login('collect.cambridge@aaacet.ac.in');
+    const cam = await login('counter.cambridge@aaacet.ac.in');
     expect((await cam.post(`/api/canteens/${G.oxford.id}/collection/confirm`).send({ token: order.tokenCode })).status).toBe(403); // not their canteen
     const r = await cam.post(`/api/canteens/${G.cambridge.id}/collection/confirm`).send({ token: order.tokenCode }); expect(r.status).toBe(422); expect(r.body.result).toBe('WRONG_CANTEEN'); expect(r.body.order).toBeUndefined();
     const bad = await (await collector()).post(`/api/canteens/${G.oxford.id}/collection/confirm`).send({ token: 'ZZZZZZ' }); expect(bad.body.result).toBe('INVALID_TOKEN');
@@ -547,7 +547,7 @@ describe('order notifications and feedback', () => {
     const s = await login('student@aaacet.ac.in');
     const k = await login('kitchen.oxford@aaacet.ac.in');
     const c = await login('counter.oxford@aaacet.ac.in');
-    const col = await login('collect.oxford@aaacet.ac.in');
+    const col = await login('counter.oxford@aaacet.ac.in');
 
     const orderRes = await s.post('/api/orders').send({
       canteenId: G.oxford.id,
@@ -594,5 +594,60 @@ describe('order notifications and feedback', () => {
     expect(fbGet.status).toBe(200);
     expect(fbGet.body.rating).toBe(5);
     expect(fbGet.body.comment).toBe('Great idli!');
+  });
+});
+
+
+describe('role-targeted notifications', () => {
+  it('READY with pending payment creates Verify payment for counter and not student; UPI order notifies kitchen; customer status does not notify staff; repeated READY does not duplicate', async () => {
+    const f = await food(G.oxford.id, 'Idli');
+    await setQty(f.id, 10);
+
+    const s = await login('student@aaacet.ac.in');
+    const k = await login('kitchen.oxford@aaacet.ac.in');
+    const c = await login('counter.oxford@aaacet.ac.in');
+
+    // Place UPI order (unpaid) -> should notify kitchen
+    const orderRes = await s.post('/api/orders').send({
+      canteenId: G.oxford.id,
+      items: [{ foodItemId: f.id, quantity: 1 }],
+      paymentMethod: 'UPI',
+    });
+    expect(orderRes.status).toBe(201);
+    const o = orderRes.body;
+
+    const kNotifs = (await k.get('/api/notifications')).body;
+    const kList = Array.isArray(kNotifs) ? kNotifs : kNotifs.items;
+    expect(kList.some((n: any) => n.kind === `KITCHEN_NEW|${o.id}` && n.body.includes('Payment pending'))).toBe(true);
+
+    // Move ACCEPTED -> PREPARING -> READY while payment is still PENDING
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'ACCEPTED' })).status).toBe(200);
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'PREPARING' })).status).toBe(200);
+    expect((await k.post(`/api/orders/${o.id}/status`).send({ status: 'READY' })).status).toBe(200);
+
+    // Counter gets "Verify payment", student does not
+    const cNotifs = (await c.get('/api/notifications')).body;
+    const cList = Array.isArray(cNotifs) ? cNotifs : cNotifs.items;
+    expect(cList.filter((n: any) => n.kind === `VERIFY_PAY|${o.id}` && n.title.startsWith('Verify payment'))).toHaveLength(1);
+    // Customer ORDER|... notifications must NOT go to staff
+    expect(cList.some((n: any) => String(n.kind).startsWith(`ORDER|${o.id}|`))).toBe(false);
+    expect(kList.some((n: any) => String(n.kind).startsWith(`ORDER|${o.id}|`))).toBe(false);
+
+    const sNotifs = (await s.get('/api/notifications')).body;
+    const sList = Array.isArray(sNotifs) ? sNotifs : sNotifs.items;
+    expect(sList.some((n: any) => n.kind === `VERIFY_PAY|${o.id}`)).toBe(false);
+
+    // Repeated READY must not duplicate
+    const { notifyOrderStatus, notifyCounterVerifyPayment } = await import('../src/services/notify.js');
+    await notifyOrderStatus(o.id, o.userId, o.orderNo, 'READY');
+    await notifyCounterVerifyPayment(G.oxford.id, o.id, o.orderNo);
+
+    const sNotifs2 = (await s.get('/api/notifications')).body;
+    const sList2 = Array.isArray(sNotifs2) ? sNotifs2 : sNotifs2.items;
+    expect(sList2.filter((n: any) => n.kind === `ORDER|${o.id}|READY`)).toHaveLength(1);
+
+    const cNotifs2 = (await c.get('/api/notifications')).body;
+    const cList2 = Array.isArray(cNotifs2) ? cNotifs2 : cNotifs2.items;
+    expect(cList2.filter((n: any) => n.kind === `VERIFY_PAY|${o.id}`)).toHaveLength(1);
   });
 });

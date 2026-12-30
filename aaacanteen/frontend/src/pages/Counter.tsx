@@ -50,10 +50,10 @@ function OrdersTab({ canteenId, canBill, canCollect }: { canteenId: string; canB
           <div className="small muted">{o.guestName ?? 'Customer'} · {when(o.placedAt)} · token <b>{o.tokenCode}</b></div><OrderLines o={o} />
           <div className="row"><StatusBadge s={o.payment?.status} /><span className="small muted">{o.payment?.method}{o.payment?.isDemo ? ' (demo)' : ''}</span></div>
           <div className="row">
+            {o.payment?.status === 'PAID' && <span className="small muted" style={{ fontWeight: 600 }}>Order is paid</span>}
             {canBill && o.payment?.status === 'PENDING' && o.status !== 'CANCELLED' && <button className="btn sm" onClick={() => act(() => api(`/orders/${o.id}/payment`, { body: { status: 'PAID' } }), 'Payment recorded')}>Record {o.payment.method === 'CASH' ? 'cash' : 'UPI'} paid</button>}
             {NEXT[o.status] && <button className="btn sm navy" onClick={() => act(() => api(`/orders/${o.id}/status`, { body: { status: NEXT[o.status][0] } }), `${NEXT[o.status][1]} done`)}>{NEXT[o.status][1]}</button>}
             {canBill && ['PLACED', 'ACCEPTED'].includes(o.status) && <button className="btn sm ghost" onClick={() => confirm('Cancel this order and return stock?') && act(() => api(`/orders/${o.id}/cancel`, { body: {} }), 'Order cancelled')}>Cancel</button>}
-            {canCollect && o.status === 'READY' && <button className="btn sm red" onClick={() => act(async () => { const r = await api(`/canteens/${canteenId}/collection/confirm`, { body: { token: o.tokenCode } }).catch((e) => { throw new Error(e.body?.result ?? e.message); }); return r; }, 'Collected')}>Confirm collection</button>}
           </div></div>))}</div>}
     </div>
   );
