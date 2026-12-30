@@ -187,6 +187,7 @@ export const payments = pgTable('payments', {
   amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
   isDemo: boolean('is_demo').default(false).notNull(),
   gatewayRef: text('gateway_ref'), recordedById: uuid('recorded_by_id'),
+  paymentInitiatedAt: timestamp('payment_initiated_at', { withTimezone: true }),
   paidAt: timestamp('paid_at', { withTimezone: true }), createdAt: createdAt(),
 }, (t) => [index('payment_order').on(t.orderId)]);
 
@@ -265,8 +266,12 @@ export const stockTransactions = pgTable('stock_transactions', {
 export const suppliers = pgTable('suppliers', {
   id: id(),
   collegeId: uuid('college_id').notNull().references(() => colleges.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(), phone: text('phone'), email: text('email'),
-});
+  name: text('name').notNull(),
+  phone: text('phone'),
+  email: text('email'),
+}, (t) => [
+  uniqueIndex('supplier_college_phone').on(t.collegeId, t.phone),
+]);
 
 export const purchaseOrders = pgTable('purchase_orders', {
   id: id(),
@@ -314,6 +319,21 @@ export const orderStockReservationItems = pgTable('order_stock_reservation_items
     .on(t.reservationId, t.ingredientId),
 ]);
 // ───────── MISC ─────────
+export const orderStockReservationBatches = pgTable('order_stock_reservation_batches', {
+  id: id(),
+  reservationItemId: uuid('reservation_item_id')
+    .notNull()
+    .references(() => orderStockReservationItems.id, { onDelete: 'cascade' }),
+  inventoryBatchId: uuid('inventory_batch_id')
+    .notNull()
+    .references(() => inventoryBatches.id, { onDelete: 'restrict' }),
+  quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  check('order_stock_reservation_batch_quantity_check', sql`${t.quantity} > 0`),
+  index('reservation_batch_item_idx').on(t.reservationItemId),
+  index('reservation_batch_inventory_idx').on(t.inventoryBatchId),
+]);
 export const notifications = pgTable('notifications', {
   id: id(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),

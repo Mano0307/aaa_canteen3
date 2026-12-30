@@ -1,4 +1,4 @@
-import { and, eq, sql, asc, inArray } from 'drizzle-orm';
+import { and, eq, sql, asc, inArray, gt, gte, isNull, or } from 'drizzle-orm';
 import { schema, type Tx } from '../db/index.js';
 import { bad, notFound } from '../lib/errors.js';
 
@@ -13,6 +13,8 @@ const {
   orderItems,
   orderStockReservations,
   orderStockReservationItems,
+  inventoryBatches,
+  orderStockReservationBatches,
 } = schema;
 
 export async function notifyLowStock(tx: Tx, canteenId: string, name: string, qty: number, threshold: number) {
@@ -294,7 +296,7 @@ export async function reserveOrderStock(tx: Tx, orderId: string) {
   }
 
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
   const [reservation] = await tx
     .insert(orderStockReservations)
@@ -320,11 +322,71 @@ export async function reserveOrderStock(tx: Tx, orderId: string) {
     })),
   ];
 
-  await tx.insert(orderStockReservationItems).values(reservationItems);
+  const insertedReservationItems = await tx.insert(orderStockReservationItems).values(reservationItems).returning();
 
   // Deduct ingredient stock atomically.
   for (const ingredient of lockedIngredients) {
     const required = needs.get(ingredient.id)!;
+
+    // Find the reservation item for this ingredient.
+    const reservationItem = insertedReservationItems.find(
+      (item) => item.ingredientId === ingredient.id,
+    );
+
+    if (!reservationItem) {
+      throw bad(`Reservation item missing for ingredient: ${ingredient.name}`);
+    }
+
+    // Lock eligible batches in FIFO order. Expired batches are excluded.
+    const batchNow = new Date();
+    const batches = await tx
+      .select()
+      .from(inventoryBatches)
+      .where(
+        and(
+          eq(inventoryBatches.ingredientId, ingredient.id),
+          gt(inventoryBatches.quantity, '0'),
+          or(
+            isNull(inventoryBatches.expiresOn),
+            gte(inventoryBatches.expiresOn, batchNow),
+          ),
+        ),
+      )
+      .orderBy(asc(inventoryBatches.receivedOn), asc(inventoryBatches.id))
+      .for('update');
+
+    let remaining = required;
+
+    for (const batch of batches) {
+      if (remaining <= 0) break;
+
+      const available = Number(batch.quantity);
+      const allocated = Math.min(available, remaining);
+      const batchAfter =
+        Math.round((available - allocated) * 1000) / 1000;
+
+      await tx
+        .update(inventoryBatches)
+        .set({ quantity: String(batchAfter) })
+        .where(eq(inventoryBatches.id, batch.id));
+
+      await tx.insert(orderStockReservationBatches).values({
+        reservationItemId: reservationItem.id,
+        inventoryBatchId: batch.id,
+        quantity: String(allocated),
+      });
+
+      remaining =
+        Math.round((remaining - allocated) * 1000) / 1000;
+    }
+
+    if (remaining > 0) {
+      throw bad(
+        `Insufficient non-expired batch stock: ${ingredient.name}`,
+        'INSUFFICIENT_BATCH_STOCK',
+      );
+    }
+
     const after =
       Math.round((Number(ingredient.currentQty) - required) * 1000) / 1000;
 
@@ -369,8 +431,9 @@ export async function commitOrderStock(tx: Tx, orderId: string) {
   if (reservation.status === 'COMMITTED') return reservation;
 
   if (reservation.status !== 'ACTIVE') {
-    throw bad('Stock reservation is no longer active', 'RESERVATION_NOT_ACTIVE');
-  }
+  throw bad('Stock reservation is no longer active', 'RESERVATION_NOT_ACTIVE');
+}
+
 
   if (reservation.expiresAt.getTime() <= Date.now()) {
     throw bad('Stock reservation has expired', 'RESERVATION_EXPIRED');
@@ -433,7 +496,7 @@ export async function releaseOrderStock(tx: Tx, orderId: string) {
 
   if (reservation.status === 'RELEASED') return reservation;
 
-if (!['ACTIVE', 'COMMITTED'].includes(reservation.status)) {
+  if (!['ACTIVE', 'COMMITTED'].includes(reservation.status)) {
   throw bad('Only active or committed reservations can be released', 'RESERVATION_NOT_ACTIVE');
 }
 
@@ -499,6 +562,60 @@ if (!['ACTIVE', 'COMMITTED'].includes(reservation.status)) {
     if (!ingredient) throw notFound('Reserved ingredient not found');
 
     const quantity = Number(item.quantity);
+
+    // Restore the exact FIFO batches reserved for this item.
+    const batchAllocations = await tx
+      .select()
+      .from(orderStockReservationBatches)
+      .where(
+        eq(orderStockReservationBatches.reservationItemId, item.id),
+      )
+      .orderBy(asc(orderStockReservationBatches.inventoryBatchId));
+
+    let restoredBatchQuantity = 0;
+
+    for (const allocation of batchAllocations) {
+      const [batch] = await tx
+        .select()
+        .from(inventoryBatches)
+        .where(
+          and(
+            eq(inventoryBatches.id, allocation.inventoryBatchId),
+            eq(inventoryBatches.ingredientId, ingredient.id),
+          ),
+        )
+        .for('update');
+
+      if (!batch) {
+        throw notFound('Reserved inventory batch not found');
+      }
+
+      const batchAfter =
+        Math.round(
+          (Number(batch.quantity) + Number(allocation.quantity)) * 1000,
+        ) / 1000;
+
+      await tx
+        .update(inventoryBatches)
+        .set({ quantity: String(batchAfter) })
+        .where(eq(inventoryBatches.id, batch.id));
+
+      restoredBatchQuantity =
+        Math.round(
+          (restoredBatchQuantity + Number(allocation.quantity)) * 1000,
+        ) / 1000;
+    }
+
+    if (
+      batchAllocations.length > 0 &&
+      restoredBatchQuantity !== quantity
+    ) {
+      throw bad(
+        'Batch restoration quantity mismatch',
+        'BATCH_RESTORATION_MISMATCH',
+      );
+    }
+
     const after =
       Math.round((Number(ingredient.currentQty) + quantity) * 1000) / 1000;
 

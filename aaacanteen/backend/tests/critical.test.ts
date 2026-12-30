@@ -412,6 +412,20 @@ describe('order stock reservation lifecycle', () => {
       minThreshold: '0.500',
     }).returning();
 
+    const [olderBatch] = await db.insert(schema.inventoryBatches).values({
+  ingredientId: ingredient.id,
+  quantity: '0.300',
+  receivedOn: new Date('2026-01-01T00:00:00.000Z'),
+  costPerUnit: '10.00',
+}).returning();
+
+const [newerBatch] = await db.insert(schema.inventoryBatches).values({
+  ingredientId: ingredient.id,
+  quantity: '1.000',
+  receivedOn: new Date('2026-01-02T00:00:00.000Z'),
+  costPerUnit: '20.00',
+}).returning();
+
     await db.insert(schema.recipes).values({
       foodItemId: f.id,
       ingredientId: ingredient.id,
@@ -449,6 +463,65 @@ describe('order stock reservation lifecycle', () => {
     );
 
     expect(committed.status).toBe('COMMITTED');
+    // Mark the test payment as paid for COGS reporting.
+await db.update(schema.payments)
+  .set({ status: 'PAID', paidAt: new Date() })
+  .where(eq(schema.payments.orderId, orderId));
+
+// Verify FIFO allocation quantity.
+const allocations = await db.select()
+  .from(schema.orderStockReservationBatches)
+  .innerJoin(
+    schema.orderStockReservationItems,
+    eq(
+      schema.orderStockReservationItems.id,
+      schema.orderStockReservationBatches.reservationItemId,
+    ),
+  )
+  .where(eq(schema.orderStockReservationItems.reservationId, reservation.id));
+
+expect(
+  allocations.reduce(
+    (total, row) => total + Number(row.order_stock_reservation_batches.quantity),
+    0,
+  ),
+).toBeCloseTo(0.5, 3);
+const [olderAfterReserve] = await db.select()
+  .from(schema.inventoryBatches)
+  .where(eq(schema.inventoryBatches.id, olderBatch.id));
+
+const [newerAfterReserve] = await db.select()
+  .from(schema.inventoryBatches)
+  .where(eq(schema.inventoryBatches.id, newerBatch.id));
+
+expect(Number(olderAfterReserve.quantity)).toBeCloseTo(0, 3);
+expect(Number(newerAfterReserve.quantity)).toBeCloseTo(0.8, 3);
+
+const allocationByBatch = allocations.map((row) => ({
+  batchId: row.order_stock_reservation_batches.inventoryBatchId,
+  quantity: Number(row.order_stock_reservation_batches.quantity),
+}));
+
+expect(
+  allocationByBatch.find((a) => a.batchId === olderBatch.id)?.quantity,
+).toBeCloseTo(0.3, 3);
+
+expect(
+  allocationByBatch.find((a) => a.batchId === newerBatch.id)?.quantity,
+).toBeCloseTo(0.2, 3);
+
+// Verify the admin COGS report includes this batch cost.
+const admin = await login('admin@aaacet.ac.in');
+const cogsResponse = await admin.get('/api/admin/reports/cogs');
+
+expect(cogsResponse.status).toBe(200);
+
+const cogsRow = cogsResponse.body.find(
+  (row: any) => row.canteen === G.oxford.name,
+);
+
+expect(cogsRow).toBeTruthy();
+expect(Number(cogsRow.cogs)).toBeGreaterThanOrEqual(5);
 
     const [afterCommit] = await db.select()
       .from(schema.ingredients)
@@ -470,6 +543,41 @@ describe('order stock reservation lifecycle', () => {
       );
 
     expect(usedTransactions).toHaveLength(1);
+
+    // A committed reservation can be released when a paid order is cancelled.
+const releasedCommitted = await db.transaction((tx) =>
+  releaseOrderStock(tx, orderId),
+);
+
+expect(releasedCommitted.status).toBe('RELEASED');
+expect(await qty(f.id)).toBe(10);
+
+const [afterCommittedRelease] = await db.select()
+  .from(schema.ingredients)
+  .where(eq(schema.ingredients.id, ingredient.id));
+
+expect(Number(afterCommittedRelease.currentQty)).toBe(5);
+const [olderAfterRelease] = await db.select()
+  .from(schema.inventoryBatches)
+  .where(eq(schema.inventoryBatches.id, olderBatch.id));
+
+const [newerAfterRelease] = await db.select()
+  .from(schema.inventoryBatches)
+  .where(eq(schema.inventoryBatches.id, newerBatch.id));
+
+expect(Number(olderAfterRelease.quantity)).toBeCloseTo(0.3, 3);
+expect(Number(newerAfterRelease.quantity)).toBeCloseTo(1.0, 3);
+
+// Repeating release must not restore stock twice.
+await db.transaction((tx) => releaseOrderStock(tx, orderId));
+
+expect(await qty(f.id)).toBe(10);
+
+const [afterRepeatedRelease] = await db.select()
+  .from(schema.ingredients)
+  .where(eq(schema.ingredients.id, ingredient.id));
+
+expect(Number(afterRepeatedRelease.currentQty)).toBe(5);
   });
 
   it('releases food and ingredient stock exactly once', async () => {
@@ -487,6 +595,21 @@ describe('order stock reservation lifecycle', () => {
       unit: 'kg',
       currentQty: '5.000',
     }).returning();
+
+    const [olderBatch] = await db.insert(schema.inventoryBatches).values({
+  ingredientId: ingredient.id,
+  quantity: '0.300',
+  receivedOn: new Date('2026-01-01T00:00:00.000Z'),
+  costPerUnit: '10.00',
+}).returning();
+
+const [newerBatch] = await db.insert(schema.inventoryBatches).values({
+  ingredientId: ingredient.id,
+  quantity: '1.000',
+  receivedOn: new Date('2026-01-02T00:00:00.000Z'),
+  costPerUnit: '20.00',
+}).returning();
+
 
     await db.insert(schema.recipes).values({
       foodItemId: f.id,

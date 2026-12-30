@@ -8,7 +8,24 @@ import { hasRole, requireRole, type RoleCode } from '../middleware/auth.js';
 import { audit } from '../lib/audit.js';
 import { todayStr } from '../lib/util.js';
 
-const { users, roles, userRoles, staffCanteenPermissions, canteens, departments, colleges, collegeThemes, orders, foodItems, payments } = schema;
+const {
+  users,
+  roles,
+  userRoles,
+  staffCanteenPermissions,
+  canteens,
+  departments,
+  colleges,
+  collegeThemes,
+  orders,
+  foodItems,
+  payments,
+  ingredients,
+  orderStockReservations,
+  orderStockReservationItems,
+  orderStockReservationBatches,
+  inventoryBatches,
+} = schema;
 export const adminRouter = Router();
 adminRouter.use(requireRole('COLLEGE_ADMIN', 'SUPER_ADMIN'));
 
@@ -216,6 +233,97 @@ adminRouter.get('/reports/sales', async (req, res) => {
     .groupBy(day, canteens.name).orderBy(desc(day), canteens.name));
 });
 
+// Ingredient Cost of Goods Sold (COGS), based on FIFO batch allocations.
+adminRouter.get('/reports/cogs', async (req, res) => {
+  const q = z.object({
+    from: z.string().optional(),
+    to: z.string().optional(),
+    canteenId: z.string().uuid().optional(),
+  }).parse(req.query);
+
+  const tz = process.env.APP_TZ || 'Asia/Kolkata';
+  const tzLit = sql.raw(`'${tz.replace(/[^A-Za-z0-9_\/+-]/g, '')}'`);
+  const day = sql<string>`(${orders.placedAt} at time zone ${tzLit})::date`;
+
+  const rows = await db.select({
+    date: day,
+    canteen: canteens.name,
+    orders: sql<number>`count(distinct ${orders.id})::int`,
+    cogs: sql<string>`
+      coalesce(
+        sum(${orderStockReservationBatches.quantity} * ${inventoryBatches.costPerUnit})
+          filter (where ${inventoryBatches.costPerUnit} is not null),
+        0
+      )::text
+    `,
+    uncostedQuantity: sql<string>`
+      coalesce(
+        sum(${orderStockReservationBatches.quantity})
+          filter (where ${inventoryBatches.costPerUnit} is null),
+        0
+      )::text
+    `,
+    uncostedAllocations: sql<number>`
+      count(*) filter (where ${inventoryBatches.costPerUnit} is null)::int
+    `,
+  })
+    .from(orderStockReservationBatches)
+    .innerJoin(
+      orderStockReservationItems,
+      eq(orderStockReservationItems.id, orderStockReservationBatches.reservationItemId),
+    )
+    .innerJoin(
+      orderStockReservations,
+      eq(orderStockReservations.id, orderStockReservationItems.reservationId),
+    )
+    .innerJoin(orders, eq(orders.id, orderStockReservations.orderId))
+    .innerJoin(canteens, eq(canteens.id, orders.canteenId))
+    .innerJoin(
+      inventoryBatches,
+      eq(inventoryBatches.id, orderStockReservationBatches.inventoryBatchId),
+    )
+    .where(and(
+      eq(canteens.collegeId, scope(req)),
+      eq(orderStockReservations.status, 'COMMITTED'),
+      sql`${orders.status} <> 'CANCELLED'`,
+      sql`exists (
+        select 1 from ${payments}
+        where ${payments.orderId} = ${orders.id}
+          and ${payments.status} = 'PAID'
+      )`,
+      q.canteenId ? eq(orders.canteenId, q.canteenId) : undefined,
+      q.from ? sql`${day} >= ${q.from}` : undefined,
+      q.to ? sql`${day} <= ${q.to}` : undefined,
+    ))
+    .groupBy(day, canteens.name)
+    .orderBy(desc(day), canteens.name);
+
+  res.json(rows);
+});
+
+// List ingredients for purchase forms, scoped to the selected college.
+adminRouter.get('/ingredients', async (req, res) => {
+  const q = z.object({ canteenId: z.string().uuid().optional() }).parse(req.query);
+
+  const rows = await db.select({
+    id: ingredients.id,
+    name: ingredients.name,
+    canteenId: canteens.id,
+    canteen: canteens.name,
+    unit: ingredients.unit,
+    available: ingredients.currentQty,
+    threshold: ingredients.minThreshold,
+  })
+    .from(ingredients)
+    .innerJoin(canteens, eq(canteens.id, ingredients.canteenId))
+    .where(and(
+      eq(canteens.collegeId, scope(req)),
+      q.canteenId ? eq(ingredients.canteenId, q.canteenId) : undefined,
+    ))
+    .orderBy(canteens.name, ingredients.name);
+
+  res.json(rows);
+});
 adminRouter.get('/inventory', async (req, res) => res.json(await db.select({ id: foodItems.id, name: foodItems.name, canteen: canteens.name, canteenId: canteens.id, qty: foodItems.availableQty, threshold: foodItems.lowStockThreshold, published: foodItems.isPublished, soldOut: foodItems.isSoldOut, price: foodItems.price })
   .from(foodItems).innerJoin(canteens, eq(canteens.id, foodItems.canteenId)).where(eq(canteens.collegeId, scope(req))).orderBy(canteens.name, foodItems.name)));
 
