@@ -4,40 +4,117 @@ import { useAuth, useToast, applyTheme, roleLabel } from '../state';
 import { AppShell } from '../components/Layouts';
 import { CollegeBranding } from '../components/CollegeBranding';
 import { Empty, ErrorBox, Field, StatusBadge, Tabs } from '../components/ui';
+import {
+  InventoryDashboard,
+  ProfitManagementPage,
+  PurchaseModule,
+  ReportsHubPage,
+  StockManagementPage,
+  SupplierManagementPage,
+} from './AdminInventoryModule';
 
-type Tab = 'overview' | 'approvals' | 'users' | 'canteens' | 'departments' | 'inventory' | 'orders' | 'theme';
+type Tab = 'overview' | 'approvals' | 'users' | 'canteens' | 'departments' | 'inventory' | 'snack-purchase' | 'ingredient-purchase' | 'suppliers' | 'stock-mgmt' | 'profit' | 'reports' | 'orders' | 'theme';
 export default function Admin() {
   const [tab, setTab] = useState<Tab>('overview');
   return (
     <AppShell title="College admin">
-      <Tabs value={tab} onChange={setTab} tabs={[['overview', 'Overview'], ['approvals', 'Approvals'], ['users', 'Users'], ['canteens', 'Canteens'], ['departments', 'Departments'], ['inventory', 'Inventory'], ['orders', 'Orders & sales'], ['theme', 'Theme']]} />
-      {tab === 'overview' && <Overview go={setTab} />}{tab === 'approvals' && <Approvals />}{tab === 'users' && <Users />}{tab === 'canteens' && <Canteens />}
-      {tab === 'departments' && <Departments />}{tab === 'inventory' && <Inventory />}{tab === 'orders' && <Orders />}{tab === 'theme' && <ThemeTab />}
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          ['overview', 'Overview'],
+          ['approvals', 'Approvals'],
+          ['users', 'Users'],
+          ['canteens', 'Canteens'],
+          ['departments', 'Departments'],
+          ['inventory', 'Inventory'],
+          ['snack-purchase', 'Snack Purchase'],
+          ['ingredient-purchase', 'Ingredient Purchase'],
+          ['suppliers', 'Suppliers'],
+          ['stock-mgmt', 'Stock Mgmt'],
+          ['profit', 'Profit'],
+          ['reports', 'Reports & PDF'],
+          ['orders', 'Orders & sales'],
+          ['theme', 'Theme'],
+        ]}
+      />
+      {tab === 'overview' && <Overview go={setTab} />}
+      {tab === 'approvals' && <Approvals />}
+      {tab === 'users' && <Users />}
+      {tab === 'canteens' && <Canteens />}
+      {tab === 'departments' && <Departments />}
+      {tab === 'inventory' && <InventoryDashboard />}
+      {tab === 'snack-purchase' && <PurchaseModule kind="snack" />}
+      {tab === 'ingredient-purchase' && <PurchaseModule kind="ingredient" />}
+      {tab === 'suppliers' && <SupplierManagementPage />}
+      {tab === 'stock-mgmt' && <StockManagementPage />}
+      {tab === 'profit' && <ProfitManagementPage />}
+      {tab === 'reports' && <ReportsHubPage />}
+      {tab === 'orders' && <Orders />}
+      {tab === 'theme' && <ThemeTab />}
     </AppShell>
   );
 }
 
 function Overview({ go }: { go: (t: Tab) => void }) {
   const [d, setD] = useState<any>(null); useEffect(() => { api('/admin/overview').then(setD); }, []);
-  if (!d) return <Empty>Loading…</Empty>;
+  if (!d) return <Empty>Loadingâ€¦</Empty>;
   return <div className="stack"><div className="grid g4">
     <div className="card stat"><b>{d.ordersToday}</b>Orders today</div><div className="card stat"><b>{rupees(d.salesToday)}</b>Sales today</div>
     <button className="card stat" style={{ border: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer' }} onClick={() => go('approvals')}><b>{d.pendingApprovals}</b>Pending approvals</button><div className="card stat"><b>{d.lowStock.length}</b>Low-stock items</div></div>
     <div className="card stack"><h2>Low-stock alerts</h2>{!d.lowStock.length ? <Empty>All published items are above their threshold.</Empty> : <div className="table-wrap"><table><thead><tr><th>Item</th><th>Canteen</th><th>Left</th><th>Threshold</th></tr></thead><tbody>{d.lowStock.map((x: any) => <tr key={x.id}><td>{x.name}</td><td>{x.canteen}</td><td><span className={`badge ${x.qty === 0 ? 'bad' : 'warn'}`}>{x.qty}</span></td><td>{x.threshold}</td></tr>)}</tbody></table></div>}</div></div>;
 }
 
-function Approvals() {
-  const toast = useToast(); const [rows, setRows] = useState<any[] | null>(null); const [canteens, setCanteens] = useState<any[]>([]);
-  const load = useCallback(() => api('/admin/users', { query: { status: 'PENDING' } }).then(setRows), []); useEffect(() => { load(); api('/admin/canteens').then(setCanteens); }, [load]);
-  const act = async (fn: () => Promise<any>, m: string) => { try { await fn(); toast(m); load(); } catch (e) { toast(errMsg(e), 'err'); } };
-  return <div className="card stack"><h2>Registration approvals</h2>{!rows ? <Empty>Loading…</Empty> : !rows.length ? <Empty>No accounts are waiting for approval.</Empty> : <div className="table-wrap"><table><thead><tr><th>Name</th><th>Requested</th><th>ID</th><th className="hide-sm">Canteen</th><th className="hide-sm">Contact</th><th>Actions</th></tr></thead><tbody>{rows.map((u) => (
-    <tr key={u.id}><td><b>{u.fullName}</b></td><td><span className="badge blue">{roleLabel(u.requestedRole)}</span></td><td>{u.employeeId ?? u.registerNo}<div className="small muted">{u.designation}</div></td><td className="hide-sm">{canteens.find((c) => c.id === u.assignedCanteenId)?.name ?? '–'}</td><td className="small hide-sm">{u.email}<br />{u.phone}</td>
-      <td><div className="row"><button className="btn sm" onClick={() => act(() => api(`/admin/users/${u.id}/approve`, { body: {} }), `${u.fullName} approved`)}>Approve</button><button className="btn sm ghost" onClick={() => act(() => api(`/admin/users/${u.id}/reject`, { body: {} }), 'Rejected')}>Reject</button></div></td></tr>))}</tbody></table></div>}
-    <p className="small muted">Approving grants the requested Student or Faculty role. To create and assign Food Counter, Kitchen, or Collection staff, use Add Staff under Users.</p></div>;
-}
+ function Approvals() {
+  const toast = useToast();
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [canteens, setCanteens] = useState<any[]>([]);
+  const [pick, setPick] = useState<Record<string, { role: string; canteenId: string }>>({});
+  const load = useCallback(() => api('/admin/users', { query: { status: 'PENDING' } }).then(setRows), []);
+  useEffect(() => { load(); api('/admin/canteens').then(setCanteens); }, [load]);
+  const act = async (fn: () => Promise<any>, m: string) => {
+    try { await fn(); toast(m); load(); } catch (e) { toast(errMsg(e), 'err'); }
+  };
+  return (
+    <div className="card stack">
+      <h2>Staff approvals</h2>
+      <p className="small muted">Only staff accounts need approval. Choose the role and canteen, then approve.</p>
+      {!rows ? <Empty>Loadingâ€¦</Empty> : !rows.length ? <Empty>No accounts are waiting for approval.</Empty> : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Canteen</th><th>Actions</th></tr></thead>
+          <tbody>{rows.map((u) => {
+            const p = pick[u.id] ?? { role: 'FOOD_COUNTER', canteenId: canteens[0]?.id ?? '' };
+            const isStaff = ['FOOD_COUNTER', 'KITCHEN', 'COLLECTION'].includes(p.role);
+            return (
+              <tr key={u.id}>
+                <td><b>{u.fullName}</b></td>
+                <td className="small">{u.email}</td>
+                <td><select value={p.role} onChange={(e) => setPick({ ...pick, [u.id]: { ...p, role: e.target.value } })}>
+                  <option value="FOOD_COUNTER">Food counter / cashier</option>
+                  <option value="KITCHEN">Kitchen</option>
+                  <option value="COLLECTION">Collection</option>
+                  <option value="TEACHER">Faculty</option>
+                  <option value="STUDENT">Student</option>
+                </select></td>
+                <td>{isStaff ? <select value={p.canteenId} onChange={(e) => setPick({ ...pick, [u.id]: { ...p, canteenId: e.target.value } })}>
+                  {canteens.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select> : <span className="small muted">â€“</span>}</td>
+                <td><div className="row">
+                  <button className="btn sm" onClick={() => act(() => api(`/admin/users/${u.id}/approve`, {
+                    body: isStaff ? { roles: [p.role], canteenId: p.canteenId } : { roles: [p.role] },
+                  }), `${u.fullName} approved`)}>Approve</button>
+                  <button className="btn sm ghost" onClick={() => act(() => api(`/admin/users/${u.id}/reject`, { body: {} }), 'Rejected')}>Reject</button>
+                </div></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      )}
+    </div>
+  );
+}const STAFF_ROLES: [string, string][] = [['FOOD_COUNTER', 'Food counter / cashier'], ['CANTEEN_OPERATIONS', 'Operations'], ['KITCHEN', 'Kitchen'], ['COLLECTION', 'Collection']];
+const PERMS: [string, string][] = [['canBill', 'Bill'], ['canManageMenu', 'Menu'], ['canManageStock', 'Stock'], ['canKitchen', 'Kitchen'], ['canCollect', 'Collect']];
 
-const PERMS: [string, string][] = [['canBill', 'Billing'], ['canManageMenu', 'Menu'], ['canManageStock', 'Stock'], ['canCollect', 'Collection'], ['canKitchen', 'Kitchen']];
-const STAFF_ROLES: [string, string][] = [['FOOD_COUNTER', 'Food Counter Staff / Cashier'], ['CANTEEN_OPERATIONS', 'Canteen Operations Staff'], ['TEACHER', 'Faculty']];
 function Users() {
   const toast = useToast(); const [rows, setRows] = useState<any[] | null>(null); const [status, setStatus] = useState(''); const [canteens, setCanteens] = useState<any[]>([]); const [edit, setEdit] = useState<any>(null); const [perm, setPerm] = useState<any>({}); const [cid, setCid] = useState('');
   const [adding, setAdding] = useState(false); const [addErr, setAddErr] = useState('');

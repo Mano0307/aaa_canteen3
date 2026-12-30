@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "payment_initiated_at" timestamp with time zone;

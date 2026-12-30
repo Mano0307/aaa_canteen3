@@ -36,6 +36,34 @@
       "when": 1797450000000,
       "tag": "0004_canteen_ops_and_otp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798347861591,
+      "tag": "0005_cold_wiccan",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798521169744,
+      "tag": "0006_typical_darkhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798610932030,
+      "tag": "0007_sour_makkari",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798619758752,
+      "tag": "0008_premium_frightful_four",
+      "breakpoints": true
     }
   ]
 }

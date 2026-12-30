@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm';
 import {
   pgTable, pgEnum, uuid, text, boolean, integer, numeric, timestamp, date, jsonb,
-  uniqueIndex, index, primaryKey,
+uniqueIndex, index, primaryKey, check,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -15,6 +16,10 @@ export const paymentMethod = pgEnum('payment_method', ['CASH','UPI']);
 export const paymentStatus = pgEnum('payment_status', ['PENDING','PAID','FAILED','REFUNDED']);
 export const tokenStatus = pgEnum('token_status', ['ACTIVE','COLLECTED','EXPIRED','CANCELLED']);
 export const stockTxType = pgEnum('stock_tx_type', ['OPENING','RECEIVED','USED','SOLD','WASTAGE','ADJUSTMENT','RESERVED','RELEASED']);
+export const orderStockReservationStatus = pgEnum(
+  'order_stock_reservation_status',
+  ['ACTIVE', 'COMMITTED', 'RELEASED'],
+);
 export const purchaseStatus = pgEnum('purchase_status', ['DRAFT','ORDERED','RECEIVED','CANCELLED']);
 export const collectionResult = pgEnum('collection_result', ['SUCCESS','INVALID_TOKEN','ALREADY_COLLECTED','NOT_READY','PAYMENT_PENDING','WRONG_CANTEEN','UNAUTHORISED']);
 
@@ -182,6 +187,7 @@ export const payments = pgTable('payments', {
   amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
   isDemo: boolean('is_demo').default(false).notNull(),
   gatewayRef: text('gateway_ref'), recordedById: uuid('recorded_by_id'),
+  paymentInitiatedAt: timestamp('payment_initiated_at', { withTimezone: true }),
   paidAt: timestamp('paid_at', { withTimezone: true }), createdAt: createdAt(),
 }, (t) => [index('payment_order').on(t.orderId)]);
 
@@ -260,8 +266,12 @@ export const stockTransactions = pgTable('stock_transactions', {
 export const suppliers = pgTable('suppliers', {
   id: id(),
   collegeId: uuid('college_id').notNull().references(() => colleges.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(), phone: text('phone'), email: text('email'),
-});
+  name: text('name').notNull(),
+  phone: text('phone'),
+  email: text('email'),
+}, (t) => [
+  uniqueIndex('supplier_college_phone').on(t.collegeId, t.phone),
+]);
 
 export const purchaseOrders = pgTable('purchase_orders', {
   id: id(),
@@ -278,8 +288,52 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull(),
   unitCost: numeric('unit_cost', { precision: 10, scale: 2 }),
 });
-
+export const orderStockReservations = pgTable('order_stock_reservations', {
+  id: id(),
+  orderId: uuid('order_id').notNull().unique().references(() => orders.id, { onDelete: 'cascade' }),
+  canteenId: uuid('canteen_id').notNull().references(() => canteens.id),
+  status: orderStockReservationStatus('status').default('ACTIVE').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  index('order_stock_reservation_expiry').on(t.status, t.expiresAt),
+]);
+export const orderStockReservationItems = pgTable('order_stock_reservation_items', {
+  id: id(),
+  reservationId: uuid('reservation_id')
+    .notNull()
+    .references(() => orderStockReservations.id, { onDelete: 'cascade' }),
+  foodItemId: uuid('food_item_id').references(() => foodItems.id, { onDelete: 'cascade' }),
+  ingredientId: uuid('ingredient_id').references(() => ingredients.id, { onDelete: 'cascade' }),
+  quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull(),
+}, (t) => [
+  check(
+    'order_stock_reservation_item_resource_check',
+    sql`(${t.foodItemId} IS NOT NULL AND ${t.ingredientId} IS NULL)
+      OR (${t.foodItemId} IS NULL AND ${t.ingredientId} IS NOT NULL)`,
+  ),
+  uniqueIndex('order_stock_reservation_food_unique')
+    .on(t.reservationId, t.foodItemId),
+  uniqueIndex('order_stock_reservation_ingredient_unique')
+    .on(t.reservationId, t.ingredientId),
+]);
 // ───────── MISC ─────────
+export const orderStockReservationBatches = pgTable('order_stock_reservation_batches', {
+  id: id(),
+  reservationItemId: uuid('reservation_item_id')
+    .notNull()
+    .references(() => orderStockReservationItems.id, { onDelete: 'cascade' }),
+  inventoryBatchId: uuid('inventory_batch_id')
+    .notNull()
+    .references(() => inventoryBatches.id, { onDelete: 'restrict' }),
+  quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  check('order_stock_reservation_batch_quantity_check', sql`${t.quantity} > 0`),
+  index('reservation_batch_item_idx').on(t.reservationItemId),
+  index('reservation_batch_inventory_idx').on(t.inventoryBatchId),
+]);
 export const notifications = pgTable('notifications', {
   id: id(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),

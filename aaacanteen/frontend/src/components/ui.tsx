@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { getAvailability } from '../availability';
 import { api, imgUrl, rupees } from '../api';
 import { useAuth, type Me } from '../state';
 
@@ -45,26 +46,84 @@ export function FoodImage({ name, src, soldOut, veg }: { name: string; src?: str
     </div>
   );
 }
-export function FoodCard({ item, onAdd, board }: { item: any; onAdd?: (i: any) => void; board?: boolean }) {
-  const low = item.available && item.availableQty <= 5;
+export function FoodCard({
+  item,
+  onAdd,
+  qty = 0,
+  onSetQty,
+  board,
+}: {
+  item: any;
+  onAdd?: (i: any) => void;
+  qty?: number;
+  onSetQty?: (n: number) => void;
+  board?: boolean;
+}) {
+  const avail = getAvailability(item);
+  if (board) {
+    const resolved = item.imageUrl || FOOD_ASSET_MAP[item.name.trim().toLowerCase()] || null;
+    return (
+      <article className="bfood">
+        <div className="bfood-thumb">
+          {resolved ? (
+            <img src={imgUrl(resolved)} alt={item.name} loading="lazy" width={56} height={56} />
+          ) : (
+            <span className="bfood-letter" aria-hidden="true">{item.name.trim()[0]?.toUpperCase() ?? '?'}</span>
+          )}
+        </div>
+        <div className="bfood-info">
+          <div className="bfood-head">
+            <h3>{item.name}</h3>
+            {item.categoryName && <span className="small muted">{item.categoryName}</span>}
+          </div>
+          {item.description && <p className="d" style={{ margin: 0 }}>{item.description}</p>}
+        </div>
+        <span className={`badge ${avail.tone}`}>{avail.label}</span>
+        <span className="bprice">{rupees(item.price)}</span>
+        <div className="bfood-ctrl">
+          {qty > 0 && onSetQty ? (
+            <Qty q={qty} set={onSetQty} />
+          ) : (
+            onAdd && (
+              <button className="btn sm" disabled={!avail.available} onClick={() => onAdd(item)} aria-label={`Add ${item.name} to cart`}>
+                Add
+              </button>
+            )
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
-    <article className={board ? 'bfood' : 'food'}>
-      <FoodImage name={item.name} src={item.imageUrl} soldOut={!item.available} veg={item.isVeg} />
+    <article className="food">
+      <FoodImage name={item.name} src={item.imageUrl} soldOut={!avail.available} veg={item.isVeg} />
       <div className="body">
         <h3>{item.name}</h3>
         {item.categoryName && <span className="small muted">{item.categoryName}</span>}
-        <p className={board ? 'd' : 'desc'} style={{ margin: 0 }}>{item.description}</p>
-        {item.available ? <span className={`badge ${low ? 'warn' : 'ok'}`} style={{ alignSelf: 'flex-start' }}>{`Available – ${item.availableQty} left`}</span> : <span className="badge bad" style={{ alignSelf: 'flex-start' }}>Sold Out</span>}
-        <div className={board ? 'row' : 'foot'}>
-          {board ? <span className="bprice">{rupees(item.price)}</span> : <span className="price">{rupees(item.price)}</span>}
-          {onAdd && <button className="btn sm" disabled={!item.available} onClick={() => onAdd(item)} aria-label={`Add ${item.name} to cart`}>Add +</button>}
+        <p className="desc" style={{ margin: 0 }}>{item.description}</p>
+        <span className={`badge ${avail.tone}`} style={{ alignSelf: 'flex-start' }}>{avail.label}</span>
+        <div className="foot">
+          <span className="price">{rupees(item.price)}</span>
+          {qty > 0 && onSetQty ? (
+            <Qty q={qty} set={onSetQty} />
+          ) : (
+            onAdd && (
+              <button className="btn sm" disabled={!avail.available} onClick={() => onAdd(item)} aria-label={`Add ${item.name} to cart`}>
+                Add
+              </button>
+            )
+          )}
         </div>
       </div>
     </article>
   );
 }
 export const Qty = ({ q, set }: { q: number; set: (n: number) => void }) => (
-  <div className="qty"><button aria-label="Decrease" onClick={() => set(q - 1)}>−</button><span>{q}</span><button aria-label="Increase" onClick={() => set(q + 1)}>+</button></div>
+  <div className="qty">
+    <button type="button" aria-label="Decrease" onClick={() => set(Math.max(0, q - 1))}>−</button>
+    <span>{q}</span>
+    <button type="button" aria-label="Increase" disabled={q >= 20} onClick={() => set(Math.min(20, q + 1))}>+</button>
+  </div>
 );
 
 /** Canteens the signed-in staff member can work in (admins: all in their college). */

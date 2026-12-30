@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "supplier_college_phone" ON "suppliers" USING btree ("college_id","phone");
