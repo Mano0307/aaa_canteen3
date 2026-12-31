@@ -14,6 +14,7 @@ import { publicRouter } from './routes/public.js';
 import { ordersRouter } from './routes/orders.js';
 import { staffRouter } from './routes/staff.js';
 import { adminRouter, superRouter } from './routes/admin.js';
+import { purchasesRouter } from './routes/purchases.js';
 
 export function createApp() {
   const app = express();
@@ -21,8 +22,11 @@ export function createApp() {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }));
   app.use(cookieParser());
-  app.use('/api/payments/upi/webhook', (req, _res, next) => next()); // raw body parsed inside the route
-  app.use((req, res, next) => (req.path === '/api/payments/upi/webhook' ? next() : express.json({ limit: '100kb' })(req, res, next)));
+  const isRawWebhookPath = (p: string) => {
+    const normalized = p.replace(/\/+$/, '');
+    return normalized === '/api/payments/upi/webhook' || normalized === '/api/payments/razorpay/webhook';
+  };
+  app.use((req, res, next) => (isRawWebhookPath(req.path) ? next() : express.json({ limit: '100kb' })(req, res, next)));
   app.use('/uploads', express.static(path.resolve('uploads'), { maxAge: '7d' }));
   app.get('/api/health', async (_req, res) => {
     try { await db.execute(sql`select 1`); res.json({ ok: true, db: true }); }
@@ -34,6 +38,7 @@ export function createApp() {
   app.use('/api', ordersRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/super', superRouter);
+  app.use('/api/purchases', purchasesRouter);
   app.use('/api', staffRouter); // last: applies requireAuth to everything it owns
   // Production: one process serves the built frontend, so the app is same-origin (no CORS, cookies just work).
   const dist = path.resolve(process.env.FRONTEND_DIST || '../frontend/dist');
@@ -53,3 +58,4 @@ export function createApp() {
   });
   return app;
 }
+

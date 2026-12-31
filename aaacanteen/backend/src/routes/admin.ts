@@ -7,6 +7,7 @@ import { bad, forbidden, notFound, conflict } from '../lib/errors.js';
 import { hasRole, requireRole, type RoleCode } from '../middleware/auth.js';
 import { audit } from '../lib/audit.js';
 import { todayStr } from '../lib/util.js';
+import { DEFAULT_REGULAR_CLOSING_TIME, DEFAULT_REGULAR_OPENING_TIME, TIME_RE } from '../services/hours.js';
 
 const { users, roles, userRoles, staffCanteenPermissions, canteens, departments, colleges, collegeThemes, orders, foodItems, payments } = schema;
 export const adminRouter = Router();
@@ -161,19 +162,48 @@ adminRouter.put('/users/:id/permissions', async (req, res) => {
 });
 
 // ───── canteens ─────
-const canteenBody = z.object({ name: z.string().trim().min(2).max(80), location: z.string().max(120).optional(), imageUrl: z.string().max(300).nullable().optional(), description: z.string().max(300).optional(), isActive: z.boolean().optional(), isOpen: z.boolean().optional() });
+const timeStr = z.string().regex(TIME_RE, 'Time must be in HH:MM (24-hour) format');
+const canteenBody = z.object({
+  name: z.string().trim().min(2).max(80),
+  location: z.string().max(120).optional(),
+  imageUrl: z.string().max(300).nullable().optional(),
+  description: z.string().max(300).optional(),
+  isActive: z.boolean().optional(),
+  isOpen: z.boolean().optional(),
+  regularOpeningTime: timeStr.optional(),
+  regularClosingTime: timeStr.optional(),
+});
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 adminRouter.get('/canteens', async (req, res) => res.json(await db.select().from(canteens).where(eq(canteens.collegeId, scope(req))).orderBy(asc(canteens.name))));
 adminRouter.post('/canteens', async (req, res) => {
   const b = canteenBody.parse(req.body);
-  const [c] = await db.insert(canteens).values({ ...b, collegeId: scope(req), slug: slugify(b.name) }).returning()
+  const opening = b.regularOpeningTime ?? DEFAULT_REGULAR_OPENING_TIME;
+  const closing = b.regularClosingTime ?? DEFAULT_REGULAR_CLOSING_TIME;
+  if (opening >= closing) throw bad('regularClosingTime must be after regularOpeningTime', 'INVALID_HOURS');
+  const [c] = await db.insert(canteens).values({
+    ...b,
+    regularOpeningTime: opening,
+    regularClosingTime: closing,
+    collegeId: scope(req),
+    slug: slugify(b.name),
+  }).returning()
     .catch((e) => { if (e?.cause?.code === '23505') throw conflict('A canteen with this name exists', 'DUPLICATE'); throw e; });
-  await audit(req.user!.id, c.collegeId, 'CANTEEN_CREATED', 'canteen', c.id); res.status(201).json(c);
+  await audit(req.user!.id, c.collegeId, 'CANTEEN_CREATED', 'canteen', c.id, { regularOpeningTime: c.regularOpeningTime, regularClosingTime: c.regularClosingTime });
+  res.status(201).json(c);
 });
 adminRouter.put('/canteens/:id', async (req, res) => {
+  const cid = scope(req);
   const b = canteenBody.partial().parse(req.body);
-  const [c] = await db.update(canteens).set(b).where(and(eq(canteens.id, req.params.id), eq(canteens.collegeId, scope(req)))).returning();
-  if (!c) throw notFound('Canteen not found'); await audit(req.user!.id, c.collegeId, 'CANTEEN_UPDATED', 'canteen', c.id, b); res.json(c);
+  const c = await db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(canteens).where(and(eq(canteens.id, req.params.id), eq(canteens.collegeId, cid))).for('update');
+    if (!existing) throw notFound('Canteen not found');
+    const nextOpening = b.regularOpeningTime ?? existing.regularOpeningTime;
+    const nextClosing = b.regularClosingTime ?? existing.regularClosingTime;
+    if (nextOpening >= nextClosing) throw bad('regularClosingTime must be after regularOpeningTime', 'INVALID_HOURS');
+    const [updated] = await tx.update(canteens).set(b).where(and(eq(canteens.id, req.params.id), eq(canteens.collegeId, cid))).returning();
+    return updated;
+  });
+  await audit(req.user!.id, c.collegeId, 'CANTEEN_UPDATED', 'canteen', c.id, b); res.json(c);
 });
 
 // ───── departments / theme / reports ─────
@@ -216,8 +246,37 @@ adminRouter.get('/reports/sales', async (req, res) => {
     .groupBy(day, canteens.name).orderBy(desc(day), canteens.name));
 });
 
-adminRouter.get('/inventory', async (req, res) => res.json(await db.select({ id: foodItems.id, name: foodItems.name, canteen: canteens.name, canteenId: canteens.id, qty: foodItems.availableQty, threshold: foodItems.lowStockThreshold, published: foodItems.isPublished, soldOut: foodItems.isSoldOut, price: foodItems.price })
-  .from(foodItems).innerJoin(canteens, eq(canteens.id, foodItems.canteenId)).where(eq(canteens.collegeId, scope(req))).orderBy(canteens.name, foodItems.name)));
+adminRouter.get('/inventory', async (req, res) => {
+  const today = todayStr();
+  const rows = await db.select({
+    id: foodItems.id,
+    name: foodItems.name,
+    canteen: canteens.name,
+    canteenId: canteens.id,
+    qty: foodItems.availableQty,
+    threshold: foodItems.lowStockThreshold,
+    itemPublished: foodItems.isPublished,
+    soldOut: foodItems.isSoldOut,
+    price: foodItems.price,
+    inTodayMenu: sql<boolean>`exists (
+      select 1 from daily_menu_items d
+      join daily_menus m on m.id = d.daily_menu_id
+      where d.food_item_id = ${foodItems.id}
+        and m.canteen_id = ${canteens.id}
+        and m.menu_date = ${today}
+        and m.is_published = true
+    )`,
+  }).from(foodItems).innerJoin(canteens, eq(canteens.id, foodItems.canteenId))
+    .where(eq(canteens.collegeId, scope(req))).orderBy(canteens.name, foodItems.name);
+  res.json(rows.map((r) => {
+    const onTodayMenu = Boolean(r.inTodayMenu);
+    return {
+      ...r,
+      published: r.itemPublished && onTodayMenu,
+      inTodayMenu: onTodayMenu,
+    };
+  }));
+});
 
 // ───── super admin: platform level ─────
 export const superRouter = Router();

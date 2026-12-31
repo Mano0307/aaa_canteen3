@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import argon2 from 'argon2';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, pool, schema } from './db/index.js';
 import { recordStockEntry } from './services/stock.js';
 import { todayStr } from './lib/util.js';
@@ -94,9 +94,24 @@ const FOOD_IMAGES: Record<string, string> = {
 };
 
   const stockFor = async (canteenId: string, rows: [string, number, string, string][]) => {
+    const today = todayStr();
+    await db.insert(S.dailyMenus).values({
+      canteenId, menuDate: today, isPublished: true, publishedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: [S.dailyMenus.canteenId, S.dailyMenus.menuDate],
+      set: { isPublished: true, publishedAt: new Date() },
+    });
+    const [menu] = await db.select().from(S.dailyMenus)
+      .where(and(eq(S.dailyMenus.canteenId, canteenId), eq(S.dailyMenus.menuDate, today)));
     for (const [name, price, c, description] of rows) {
       const [f] = await db.insert(S.foodItems).values({ canteenId, name, price: price.toFixed(2), categoryId: cat(c), description, imageUrl: FOOD_IMAGES[name] ?? null, isPublished: true, lowStockThreshold: 5 }).returning();
-      await db.transaction((tx) => recordStockEntry(tx, { canteenId, foodItemId: f.id, stockDate: todayStr(), received: 50, used: 0, wastage: 0, remarks: 'Seed opening stock', userId: admin.id }));
+      await db.transaction((tx) => recordStockEntry(tx, { canteenId, foodItemId: f.id, stockDate: today, received: 50, used: 0, wastage: 0, remarks: 'Seed opening stock', userId: admin.id }));
+      await db.insert(S.dailyMenuItems).values({
+        dailyMenuId: menu.id, foodItemId: f.id, quantity: 50,
+      }).onConflictDoUpdate({
+        target: [S.dailyMenuItems.dailyMenuId, S.dailyMenuItems.foodItemId],
+        set: { quantity: 50 },
+      });
     }
   };
   await stockFor(oxford.id, OXFORD as any); await stockFor(cambridge.id, CAMBRIDGE);

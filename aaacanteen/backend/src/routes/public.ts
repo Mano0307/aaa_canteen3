@@ -29,8 +29,8 @@ publicRouter.get('/colleges/:id/categories', async (req, res) => {
 });
 
 /**
- * Customer menu for ONE canteen. Visible = published, and either not tied to any daily menu,
- * or listed on today's published daily menu. Other canteens' items are never returned.
+ * Customer menu for ONE canteen. Visible = published, and explicitly listed on today's
+ * published daily menu for this canteen. Other canteens' items are never returned.
  */
 publicRouter.get('/canteens/:id/menu', async (req, res) => {
   const [c] = await db.select().from(canteens).where(and(eq(canteens.id, req.params.id), eq(canteens.isActive, true)));
@@ -38,13 +38,19 @@ publicRouter.get('/canteens/:id/menu', async (req, res) => {
   const q = typeof req.query.search === 'string' ? req.query.search.trim() : '';
   const cat = typeof req.query.categoryId === 'string' ? req.query.categoryId : '';
   const today = todayStr();
-  const anyRows = sql`exists (select 1 from daily_menu_items d where d.food_item_id = ${foodItems.id})`;
-  const todayRow = sql`exists (select 1 from daily_menu_items d join daily_menus m on m.id = d.daily_menu_id where d.food_item_id = ${foodItems.id} and m.menu_date = ${today} and m.is_published)`;
   const items = await db.select({
     id: foodItems.id, name: foodItems.name, description: foodItems.description, price: foodItems.price, imageUrl: foodItems.imageUrl,
     isVeg: foodItems.isVeg, categoryId: foodItems.categoryId, categoryName: foodCategories.name, availableQty: foodItems.availableQty, isSoldOut: foodItems.isSoldOut,
-  }).from(foodItems).leftJoin(foodCategories, eq(foodCategories.id, foodItems.categoryId))
-    .where(and(eq(foodItems.canteenId, c.id), eq(foodItems.isPublished, true), sql`(not ${anyRows} or ${todayRow})`,
+  }).from(foodItems)
+    .innerJoin(dailyMenuItems, eq(dailyMenuItems.foodItemId, foodItems.id))
+    .innerJoin(dailyMenus, and(
+      eq(dailyMenus.id, dailyMenuItems.dailyMenuId),
+      eq(dailyMenus.canteenId, c.id),
+      eq(dailyMenus.menuDate, today),
+      eq(dailyMenus.isPublished, true),
+    ))
+    .leftJoin(foodCategories, eq(foodCategories.id, foodItems.categoryId))
+    .where(and(eq(foodItems.canteenId, c.id), eq(foodItems.isPublished, true),
       q ? ilike(foodItems.name, `%${q.replace(/[%_]/g, '')}%`) : undefined, cat ? eq(foodItems.categoryId, cat) : undefined))
     .orderBy(asc(foodCategories.sortOrder), asc(foodItems.name));
   res.json({ canteen: c, items: items.map((i) => ({ ...i, available: !i.isSoldOut && i.availableQty > 0 })) });

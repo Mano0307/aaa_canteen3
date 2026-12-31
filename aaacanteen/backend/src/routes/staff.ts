@@ -5,14 +5,22 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, gte, lte, sql, or, isNull } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
-import { bad, notFound } from '../lib/errors.js';
-import { canteenAccess, requireAuth } from '../middleware/auth.js';
+import { bad, forbidden, notFound } from '../lib/errors.js';
+import { canteenAccess, hasRole, requireAuth } from '../middleware/auth.js';
 import { recordStockEntry } from '../services/stock.js';
+import {
+  buildEffectiveDailyHours,
+  CANTEEN_TZ,
+  isValidDateStr,
+  localDateInTz,
+  resolveEffectiveDailyHours,
+  TIME_RE,
+} from '../services/hours.js';
 import { todayStr } from '../lib/util.js';
 import { audit } from '../lib/audit.js';
 import { emitToCanteen } from '../realtime.js';
 
-const { foodItems, foodCategories, dailyMenus, dailyMenuItems, dailyStockEntries, stockTransactions, ingredients, notifications, users } = schema;
+const { canteens, canteenDailyHours, foodItems, foodCategories, dailyMenus, dailyMenuItems, dailyStockEntries, stockTransactions, ingredients, notifications, users } = schema;
 export const staffRouter = Router();
 staffRouter.use(requireAuth);
 
@@ -40,7 +48,27 @@ async function checkCategory(collegeId: string, categoryId?: string | null) {
 
 staffRouter.get('/canteens/:id/food', async (req, res) => {
   const c = await canteenAccess(req.user!, req.params.id, ['canManageMenu', 'canManageStock', 'canBill']);
-  res.json(await db.select().from(foodItems).where(eq(foodItems.canteenId, c.id)).orderBy(asc(foodItems.name)));
+  const today = todayStr();
+  const rows = await db.select({
+    f: foodItems,
+    inTodayMenu: sql<boolean>`exists (
+      select 1 from daily_menu_items d
+      join daily_menus m on m.id = d.daily_menu_id
+      where d.food_item_id = food_items.id
+        and m.canteen_id = ${c.id}
+        and m.menu_date = ${today}
+        and m.is_published = true
+    )`,
+  }).from(foodItems).where(eq(foodItems.canteenId, c.id)).orderBy(asc(foodItems.name));
+  res.json(rows.map(({ f, inTodayMenu }) => {
+    const onTodayMenu = Boolean(inTodayMenu);
+    return {
+      ...f,
+      isPublished: f.isPublished && onTodayMenu,
+      itemPublished: f.isPublished,
+      inTodayMenu: onTodayMenu,
+    };
+  }));
 });
 
 staffRouter.post('/canteens/:id/food', async (req, res) => {
@@ -85,7 +113,18 @@ staffRouter.post('/food/:id/publish', async (req, res) => {
 });
 staffRouter.post('/food/:id/unpublish', async (req, res) => {
   const { f } = await ownItem(req, 'canManageMenu');
-  res.json((await db.update(foodItems).set({ isPublished: false }).where(eq(foodItems.id, f.id)).returning())[0]);
+  const today = todayStr();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx.update(foodItems).set({ isPublished: false }).where(eq(foodItems.id, f.id)).returning();
+    const [menu] = await tx.select({ id: dailyMenus.id }).from(dailyMenus)
+      .where(and(eq(dailyMenus.canteenId, f.canteenId), eq(dailyMenus.menuDate, today)));
+    if (menu) {
+      await tx.delete(dailyMenuItems)
+        .where(and(eq(dailyMenuItems.dailyMenuId, menu.id), eq(dailyMenuItems.foodItemId, f.id)));
+    }
+    return row;
+  });
+  res.json({ ...updated, itemPublished: updated.isPublished, inTodayMenu: false });
 });
 staffRouter.post('/food/:id/sold-out', async (req, res) => {
   const { f } = await ownItem(req, ['canManageMenu', 'canManageStock']);
@@ -175,3 +214,114 @@ staffRouter.get('/notifications', async (req, res) => {
   res.json(await db.select().from(notifications).where(or(...conds)).orderBy(desc(notifications.createdAt)).limit(50));
 });
 staffRouter.post('/notifications/:id/read', async (req, res) => { await db.update(notifications).set({ isRead: true }).where(and(eq(notifications.id, req.params.id), eq(notifications.userId, req.user!.id))); res.json({ ok: true }); });
+
+// ───── daily closing time ─────
+const dailyHoursTime = z.string().regex(TIME_RE, 'Time must be in HH:MM (24-hour) format');
+const dailyHoursQuery = z.object({ date: z.string().refine(isValidDateStr, 'Date must be a valid YYYY-MM-DD').optional() });
+const dailyHoursBody = z.object({
+  date: z.string().refine(isValidDateStr, 'Date must be a valid YYYY-MM-DD').optional(),
+  openingTime: dailyHoursTime.optional(),
+  closingTime: dailyHoursTime,
+});
+
+staffRouter.get('/canteens/:id/daily-hours', async (req, res) => {
+  const c = await canteenAccess(req.user!, req.params.id);
+  const q = dailyHoursQuery.parse(req.query);
+  const scheduleDate = q.date ?? localDateInTz(new Date(), CANTEEN_TZ);
+  const hours = await resolveEffectiveDailyHours(db, c.id, scheduleDate);
+  res.json(hours);
+});
+
+staffRouter.put('/canteens/:id/daily-hours', async (req, res) => {
+  const user = req.user!;
+  if (!hasRole(user, 'FOOD_COUNTER')) {
+    throw forbidden('Only FOOD_COUNTER staff can update daily closing time', 'FORBIDDEN');
+  }
+  const b = dailyHoursBody.parse(req.body);
+  const now = new Date();
+  const todayIst = localDateInTz(now, CANTEEN_TZ);
+  const scheduleDate = b.date ?? todayIst;
+  if (scheduleDate !== todayIst) {
+    throw bad('Daily closing time can only be updated for today in Asia/Kolkata', 'INVALID_SCHEDULE_DATE');
+  }
+
+  const result = await db.transaction(async (tx) => {
+    // Lock the canteen row FOR UPDATE so concurrent collection confirmations (which take FOR SHARE) serialize cleanly.
+    const [canteen] = await tx.select().from(canteens).where(eq(canteens.id, req.params.id)).for('update');
+    if (!canteen) throw notFound('Canteen not found');
+    if (user.collegeId !== canteen.collegeId) throw forbidden('Different college', 'WRONG_COLLEGE');
+    if (!user.perms.has(canteen.id)) throw forbidden('No access to this canteen', 'WRONG_CANTEEN');
+
+    const [existing] = await tx
+      .select()
+      .from(canteenDailyHours)
+      .where(and(eq(canteenDailyHours.canteenId, canteen.id), eq(canteenDailyHours.scheduleDate, scheduleDate)))
+      .for('update');
+
+    const nextOpening = b.openingTime ?? existing?.openingTime ?? canteen.regularOpeningTime;
+    const nextClosing = b.closingTime;
+    if (nextOpening >= nextClosing) {
+      throw bad('closingTime must be after openingTime', 'INVALID_HOURS');
+    }
+
+    const [saved] = await tx
+      .insert(canteenDailyHours)
+      .values({
+        canteenId: canteen.id,
+        scheduleDate,
+        openingTime: nextOpening,
+        closingTime: nextClosing,
+        updatedById: user.id,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [canteenDailyHours.canteenId, canteenDailyHours.scheduleDate],
+        set: {
+          openingTime: nextOpening,
+          closingTime: nextClosing,
+          updatedById: user.id,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    return {
+      canteen,
+      existing,
+      saved,
+      effective: buildEffectiveDailyHours(canteen, saved, scheduleDate, now),
+    };
+  });
+
+  await audit(
+    user.id,
+    result.canteen.collegeId,
+    'CANTEEN_DAILY_HOURS_UPDATED',
+    'canteen_daily_hours',
+    result.saved.id,
+    {
+      canteenId: result.canteen.id,
+      scheduleDate,
+      regularOpeningTime: result.canteen.regularOpeningTime,
+      regularClosingTime: result.canteen.regularClosingTime,
+      previousOpeningTime: result.existing?.openingTime ?? null,
+      previousClosingTime: result.existing?.closingTime ?? null,
+      effectivePreviousClosingTime: result.existing?.closingTime ?? result.canteen.regularClosingTime,
+      openingTime: result.saved.openingTime,
+      closingTime: result.saved.closingTime,
+      isEarlyClosing: result.saved.closingTime < result.canteen.regularClosingTime,
+      isExtended: result.saved.closingTime > result.canteen.regularClosingTime,
+      timezone: CANTEEN_TZ,
+    },
+  );
+
+  emitToCanteen(result.canteen.id, 'hours:update', {
+    canteenId: result.canteen.id,
+    scheduleDate,
+    openingTime: result.saved.openingTime,
+    closingTime: result.saved.closingTime,
+    effectiveClosingAt: result.effective.effectiveClosingAt.toISOString(),
+  });
+
+  res.json(result.effective);
+});

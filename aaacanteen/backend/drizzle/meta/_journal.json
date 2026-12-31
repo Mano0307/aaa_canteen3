@@ -36,6 +36,48 @@
       "when": 1797450000000,
       "tag": "0004_canteen_ops_and_otp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798347861591,
+      "tag": "0005_cold_wiccan",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798451766835,
+      "tag": "0006_slimy_gorilla_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798471700000,
+      "tag": "0007_order_queues_and_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798472200000,
+      "tag": "0008_feedback_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798525200000,
+      "tag": "0009_secure_collection_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0010_daily_closing_time",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "migrate": "drizzle-kit migrate",
     "create-super-admin": "tsx scripts/create-super-admin.ts",
+    "backfill-tokens": "tsx scripts/backfill-collection-tokens.ts",
     "backup": "bash scripts/backup.sh"
   },
   "keywords": [],
