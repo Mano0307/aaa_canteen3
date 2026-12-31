@@ -50,7 +50,17 @@ export const collectionHistoryLogFields = {
 };
 
 async function orderView(orderId: string, withToken: boolean) {
-  const [o] = await db.select({ o: orders, canteenName: canteens.name, collegeId: canteens.collegeId }).from(orders).innerJoin(canteens, eq(canteens.id, orders.canteenId)).where(eq(orders.id, orderId));
+  const [o] = await db
+    .select({
+      o: orders,
+      canteenName: canteens.name,
+      collegeId: canteens.collegeId,
+      customerFullName: users.fullName,
+    })
+    .from(orders)
+    .innerJoin(canteens, eq(canteens.id, orders.canteenId))
+    .leftJoin(users, eq(users.id, orders.userId))
+    .where(eq(orders.id, orderId));
   if (!o) throw notFound('Order not found');
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const [payment] = await db.select().from(payments).where(eq(payments.orderId, orderId));
@@ -70,8 +80,11 @@ async function orderView(orderId: string, withToken: boolean) {
   const scheduleDate = orderCollectionDate(o.o);
   const hours = await resolveEffectiveDailyHours(db, o.o.canteenId, scheduleDate, { now });
   const closingExpired = isPastEffectiveClosingTime(hours.effectiveClosingAt, now);
+  const customerName = o.o.userId ? (o.customerFullName ?? null) : (o.o.guestName ?? null);
+  const { guestPhone: _guestPhone, ...safeOrder } = o.o;
   const view: any = {
-    ...o.o,
+    ...(withToken ? o.o : safeOrder),
+    customerName,
     canteenName: o.canteenName,
     items,
     payment: payment && { ...payment, label: payment.isDemo ? 'DEMO payment (not a real transaction)' : undefined },
